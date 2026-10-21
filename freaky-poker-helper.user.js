@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.0
+// @version      1.0.1
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -468,6 +468,14 @@
       <div id="tph-cheat" class="tph-panel tph-cheat" style="display:none"></div>
     </div>`;
   document.body.appendChild(box);
+
+  // Only show on the Hold'em table. Torn can change pages without a full reload, so keep checking the address.
+  function onPoker() { return /[?&]sid=holdem(&|$)/.test(location.search); }
+  function syncVisibility() { box.style.display = onPoker() ? '' : 'none'; }
+  syncVisibility();
+  window.addEventListener('popstate', syncVisibility);
+  window.addEventListener('hashchange', syncVisibility);
+  setInterval(syncVisibility, 1000);
   const $ = id => document.getElementById(id);
 
   // ---------- Drag to move (mouse + touch), position remembered ----------
@@ -693,6 +701,7 @@
     calculate();
   }
   function readScreen() {
+    if (!onPoker()) return;
     try { readScreenInner(); }
     catch (e) {
       $('tph-out').textContent = 'Could not read the table. Enter your cards manually.';
