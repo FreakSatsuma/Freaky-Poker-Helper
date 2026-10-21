@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.1
+// @version      1.0.2
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -427,6 +427,8 @@
 .tph-start{text-align:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(201,162,39,.4)}
 .tph-chip{display:inline-block;padding:2px 9px;border-radius:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:10px;border:1px solid}
 .tph-startnote{margin-top:4px;font-size:11px;color:#e9dfbd}
+.tph-wait{background:#3a3a3a;color:#ddd;border-color:#8a8a8a}
+.tph-waitnote{margin-top:4px;text-align:center;font-size:10px;color:#cfc39a}
 .tph-note{margin-top:5px;font-size:10px;color:#b8ae88;text-align:center;font-style:italic}
 .tph-tipsbox b{color:#f5d76e;letter-spacing:1px}
 .tph-tipsbox div{margin-top:4px;padding-left:12px;text-indent:-12px}
@@ -566,7 +568,12 @@
       sug = sv.sug; cls = sv.cls;
       startHtml = '<div class="tph-start"><span class="tph-chip ' + sv.cls + '">' + sv.tier + '</span> <span>Starting hand \u00b7 score ' + sv.score + '</span><div class="tph-startnote">' + sv.note + '</div></div>';
     }
-    const bs = cls === 'tph-bad' ? null : betSizeTip(hole, board, opps, eq, call, sv);
+    let waitNote = '';
+    if (turnState === 'wait') {
+      if (call > 0) waitNote = 'Not your turn yet. Based on the queued call amount.';
+      else { sug = 'Waiting for your turn'; cls = 'tph-wait'; waitNote = 'Not your turn yet. The amount to call can still change, so no suggestion yet.'; }
+    }
+    const bs = (cls === 'tph-bad' || cls === 'tph-wait') ? null : betSizeTip(hole, board, opps, eq, call, sv);
     const sizeHtml = bs ? '<div class="tph-size">Bet size: <b>' + BTN_NAMES[bs.btn] + '</b> (Torn button: ' + bs.btn + ')<span>' + bs.why + '</span></div>' : '';
     const col = eq < 0.35 ? '#c4221a' : eq < 0.55 ? '#e0a21f' : '#3fbf6b';
     out.innerHTML =
@@ -578,6 +585,7 @@
       '<div class="tph-bar"><b style="width:' + (eq * 100).toFixed(1) + '%;background:' + col + '"></b></div>' +
       (odds ? '<div class="tph-odds">' + odds + '</div>' : '') +
       '<span class="tph-badge ' + cls + '">' + sug + '</span>' +
+      (waitNote ? '<div class="tph-waitnote">' + waitNote + '</div>' : '') +
       sizeHtml +
       '<div class="tph-note">Opponents assumed: ' + RANGE_LABEL[mode] + (sel === 'auto' ? ' (auto)' : '') + '. A rough estimate, not their real cards.</div>';
     const tips = getTips(hole, board, made);
@@ -668,15 +676,27 @@
     const active = top.filter(e => !/fold|empty|sit-?out|inactive|away/i.test(e.className));
     const selfN = active.filter(e => /(^|[\s_-])(you|me|self|hero|mine|own|current)([\s_-]|$)/i.test(e.className)).length;
     if (res.opps === null && active.length >= 2 && active.length <= 10) res.opps = Math.max(1, Math.min(8, active.length - (selfN || 1)));
+    // whose turn: Torn's live action buttons have no "queueable" class; the greyed pre-action buttons do
+    const btns = Array.prototype.filter.call(document.querySelectorAll('button[class*="btn___"]'), el => !el.closest('#tph-box') && el.offsetParent !== null);
+    const isQueued = el => /queueable/.test(typeof el.className === 'string' ? el.className : '');
+    const live = btns.some(el => !isQueued(el) && /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
+    res.turn = live ? 'mine' : btns.some(isQueued) ? 'wait' : null;
     return res;
   }
 
   let tableAggr = null;
+  let turnState = null; // 'mine' | 'wait' | null (unknown or typed in by hand)
+  const RANGE_ORDER = ['random', 'typical', 'tight'];
+  let rangeHand = '', rangeLevel = 0;
   function autoRange(pot, call) {
-    if (tableAggr && tableAggr.raises + tableAggr.allins > 0) return 'tight';
-    if (call > 0 && pot > 0 && call / pot >= 0.5) return 'tight';
-    if (call > 0 || (tableAggr && tableAggr.calls > 0)) return 'typical';
-    return 'random';
+    let lvl = 0;
+    if (tableAggr && tableAggr.raises + tableAggr.allins > 0) lvl = 2;
+    else if (call > 0 && pot > 0 && call / pot >= 0.5) lvl = 2;
+    else if (call > 0 || (tableAggr && tableAggr.calls > 0)) lvl = 1;
+    const key = $('tph-hole').value.trim();
+    if (key !== rangeHand) { rangeHand = key; rangeLevel = 0; }
+    rangeLevel = Math.max(rangeLevel, lvl); // within one hand, never relax back to a looser guess
+    return RANGE_ORDER[rangeLevel];
   }
 
   let lastSig = '';
@@ -686,13 +706,14 @@
     const cards = sp.hole.concat(sp.board);
     const tb = detectTable();
     tableAggr = tb.aggr || null;
+    turnState = tb.turn;
     if (tb.pot !== null) $('tph-pot').value = tb.pot;
     if (tb.call !== null) $('tph-call').value = tb.call;
     if (tb.opps !== null) $('tph-opps').value = tb.opps;
     const q = v => (v === null ? '?' : v);
     $('tph-src').textContent = 'Read: pot ' + q(tb.pot) + ' · to call ' + q(tb.call) + ' · opps ' + q(tb.opps) + (tb.opps !== null ? ' (guess)' : '');
     if (sp.hole.length < 2) { $('tph-out').textContent = 'Could not find your two cards. Enter them manually, or press Read table again once they are face up.'; return; }
-    const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps].join();
+    const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps, tb.turn].join();
     if (sig === lastSig) return;
     lastSig = sig;
     // Verify these against the table: card positions are a best guess.
@@ -708,7 +729,7 @@
     }
   }
 
-  $('tph-go').addEventListener('click', calculate);
+  $('tph-go').addEventListener('click', () => { turnState = null; calculate(); });
   $('tph-scan').addEventListener('click', () => { lastSig = ''; readScreen(); });
   let timer = null;
   $('tph-auto').addEventListener('change', e => {
