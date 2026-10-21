@@ -1,0 +1,709 @@
+// ==UserScript==
+// @name         Freaky Poker Helper
+// @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
+// @version      1.0.0
+// @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
+// @author       FreakSatsuma
+// @license      MIT
+// @homepageURL  https://github.com/FreakSatsuma/freaky-poker-helper
+// @supportURL   https://github.com/FreakSatsuma/freaky-poker-helper/issues
+// @icon         data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2712%27%20fill%3D%27%230b5d3b%27/%3E%3Ctext%20x%3D%2732%27%20y%3D%2747%27%20font-size%3D%2742%27%20text-anchor%3D%27middle%27%20fill%3D%27%23f5d76e%27%3E%E2%99%A0%3C/text%3E%3C/svg%3E
+// @match        https://www.torn.com/page.php?sid=holdem*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+/*!
+ * Freaky Poker Helper
+ * Copyright (c) 2026 FreakSatsuma
+ * SPDX-License-Identifier: MIT
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * Notice: this is an unofficial, fan-made tool. It is not affiliated with,
+ * endorsed by, or sponsored by Torn. "Torn" and related names belong to their
+ * respective owners. The script only reads what is already shown on the page,
+ * displays suggestions, and never clicks, sends requests, or automates play.
+ */
+
+(function () {
+  'use strict';
+
+  // ---------- Card helpers ----------
+  const RANKS = '23456789TJQKA';
+  const SUITS = 'hdsc';
+  const RANK_WORDS = { ace: 'A', king: 'K', queen: 'Q', jack: 'J', ten: 'T', '10': 'T' };
+  const SUIT_WORDS = { hearts: 'h', heart: 'h', diamonds: 'd', diamond: 'd', spades: 's', spade: 's', clubs: 'c', club: 'c' };
+
+  function parseCard(str) {
+    const s = str.trim().toLowerCase();
+    let m = s.match(/^(10|[2-9tjqka])([hdsc])$/);
+    if (!m) return null;
+    let r = m[1] === '10' ? 'T' : m[1].toUpperCase();
+    return RANKS.indexOf(r) < 0 ? null : r + m[2];
+  }
+
+  function parseList(text) {
+    const out = [];
+    for (const tok of text.split(/[\s,]+/).filter(Boolean)) {
+      const c = parseCard(tok);
+      if (c && !out.includes(c)) out.push(c);
+    }
+    return out;
+  }
+
+  // ---------- Evaluator ----------
+  function score5(cards) {
+    const r = cards.map(c => RANKS.indexOf(c[0]) + 2).sort((a, b) => b - a);
+    const flush = cards.every(c => c[1] === cards[0][1]);
+    const counts = {};
+    r.forEach(v => (counts[v] = (counts[v] || 0) + 1));
+    const groups = Object.entries(counts)
+      .map(([v, n]) => [n, +v])
+      .sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+    let straightHigh = 0;
+    const uniq = [...new Set(r)];
+    if (uniq.length === 5) {
+      if (uniq[0] - uniq[4] === 4) straightHigh = uniq[0];
+      else if (uniq.join() === '14,5,4,3,2') straightHigh = 5;
+    }
+    let cat;
+    if (straightHigh && flush) cat = 8;
+    else if (groups[0][0] === 4) cat = 7;
+    else if (groups[0][0] === 3 && groups[1][0] === 2) cat = 6;
+    else if (flush) cat = 5;
+    else if (straightHigh) cat = 4;
+    else if (groups[0][0] === 3) cat = 3;
+    else if (groups[0][0] === 2 && groups[1][0] === 2) cat = 2;
+    else if (groups[0][0] === 2) cat = 1;
+    else cat = 0;
+    let tb = straightHigh ? [straightHigh] : groups.map(g => g[1]);
+    let s = cat;
+    for (let i = 0; i < 5; i++) s = s * 15 + (tb[i] || 0);
+    return s;
+  }
+
+  function best7(cards) {
+    if (cards.length <= 5) return score5(cards);
+    let best = 0;
+    const n = cards.length;
+    for (let a = 0; a < n - 4; a++)
+      for (let b = a + 1; b < n - 3; b++)
+        for (let c = b + 1; c < n - 2; c++)
+          for (let d = c + 1; d < n - 1; d++)
+            for (let e = d + 1; e < n; e++) {
+              const s = score5([cards[a], cards[b], cards[c], cards[d], cards[e]]);
+              if (s > best) best = s;
+            }
+    return best;
+  }
+
+  const CAT_NAMES = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
+  function catName(cards) {
+    if (cards.length < 5) return null;
+    let s = best7(cards);
+    for (let i = 0; i < 5; i++) s = Math.floor(s / 15);
+    return CAT_NAMES[s];
+  }
+
+  const HS_CACHE = {};
+  function handScore(a, b) {
+    const k = a < b ? a + b : b + a;
+    let v = HS_CACHE[k];
+    if (v === undefined) { v = chen([a, b]); HS_CACHE[k] = v; }
+    return v;
+  }
+  // Opponent range: "any" = random hands, "typical" = roughly the top half of starting hands, "tight" = top quarter.
+  const RANGE_MIN = { random: -99, typical: 4, tight: 6 };
+  const RANGE_LABEL = { random: 'random', typical: 'typical', tight: 'tight' };
+
+  function equity(hole, board, opps, iters, minScore) {
+    const used = new Set([...hole, ...board]);
+    const deck = [];
+    for (const r of RANKS) for (const s of SUITS) if (!used.has(r + s)) deck.push(r + s);
+    let win = 0, tie = 0;
+    const need = 5 - board.length;
+    for (let i = 0; i < iters; i++) {
+      // partial Fisher-Yates: first the rest of the board, then each opponent's two cards
+      for (let k = 0; k < need; k++) {
+        const j = k + Math.floor(Math.random() * (deck.length - k));
+        [deck[k], deck[j]] = [deck[j], deck[k]];
+      }
+      const fullBoard = board.concat(deck.slice(0, need));
+      const mine = best7(hole.concat(fullBoard));
+      let bestOpp = -1, nBest = 0;
+      for (let o = 0; o < opps; o++) {
+        const pos = need + o * 2;
+        let tries = 0;
+        do {
+          for (let k = pos; k < pos + 2; k++) {
+            const j = k + Math.floor(Math.random() * (deck.length - k));
+            [deck[k], deck[j]] = [deck[j], deck[k]];
+          }
+          tries++;
+        } while (minScore > -50 && handScore(deck[pos], deck[pos + 1]) < minScore && tries < 40);
+        const oh = [deck[pos], deck[pos + 1]];
+        const sc = best7(oh.concat(fullBoard));
+        if (sc > bestOpp) { bestOpp = sc; nBest = 1; } else if (sc === bestOpp) nBest++;
+      }
+      if (mine > bestOpp) win++;
+      else if (mine === bestOpp) tie += 1 / (nBest + 1);
+    }
+    return (win + tie) / iters;
+  }
+
+  // ---------- Beginner tips ----------
+  const rv = c => RANKS.indexOf(c[0]) + 2;
+
+  function preflopTips(hole) {
+    const [a, b] = hole.slice().sort((x, y) => rv(y) - rv(x));
+    const hi = rv(a), lo = rv(b), suited = a[1] === b[1], gap = hi - lo;
+    const t = [];
+    if (hi === lo) {
+      if (hi >= 12) t.push('Premium pair (QQ+): one of the best starting hands. Raise for value, don\'t slow-play too much.');
+      else if (hi >= 8) t.push('Strong pair: raise, but be careful if an ace or king appears on the board and others bet big.');
+      else t.push('Small pair: play it cheaply. You only turn it into three of a kind about 1 flop in 8, so don\'t put lots of chips in unless you hit.');
+    } else if (hi === 14 && lo >= 12) {
+      t.push('Big ace (AK/AQ): strong. Raise, and be happy to see a flop with it.');
+    } else if (hi >= 10 && lo >= 10) {
+      t.push('Two high cards (T or better): good hand, can make top pair or a straight.');
+    } else if (hi === 14) {
+      t.push('Ace with a low kicker: tempting but risky. If you pair the ace, someone with a better kicker beats you. ' + (suited ? 'Being suited helps a bit (flush chances).' : 'Often a fold out of position.'));
+    } else {
+      t.push('Weak starting hand: usually the best play is to fold unless it\'s free to see the flop.');
+    }
+    if (hi !== lo) {
+      if (suited) t.push('Suited: same suit gives about 2-3% more winning chances (flush potential), but is no big deal alone.');
+      if (gap === 1 && lo >= 5) t.push('Connected cards (like 9-8): can make straights. Better when high.');
+      else if (gap >= 4 && !suited && hi < 14) t.push('Cards far apart and unsuited: hard to make straights or flushes. Weak.');
+    }
+    return t;
+  }
+
+  function drawTips(hole, board) {
+    const t = [];
+    if (board.length < 3 || board.length > 4) return t;
+    const all = hole.concat(board);
+    const made = best7(all);
+    let cat = made;
+    for (let i = 0; i < 5; i++) cat = Math.floor(cat / 15);
+    const mult = board.length === 3 ? 4 : 2; // rule of 4 and 2
+    // flush draw
+    const suitCount = {};
+    all.forEach(c => (suitCount[c[1]] = (suitCount[c[1]] || 0) + 1));
+    for (const s in suitCount) {
+      if (suitCount[s] === 4 && hole.some(c => c[1] === s) && cat < 5) {
+        t.push('Flush draw: 9 cards complete it. Rough chance to hit by the river: ~' + (9 * mult) + '%. Worth calling small bets.');
+      }
+    }
+    // straight draw
+    if (cat < 4) {
+      const have = new Set(all.map(rv));
+      if (have.has(14)) have.add(1);
+      const used = new Set(all);
+      let outs = 0, ranks = 0;
+      for (let r = 2; r <= 14; r++) {
+        const test = new Set(have); test.add(r); if (r === 14) test.add(1);
+        let ok = false;
+        for (let lowR = 1; lowR <= 10 && !ok; lowR++) {
+          let n = 0; for (let k = 0; k < 5; k++) if (test.has(lowR + k)) n++;
+          if (n === 5) ok = true;
+        }
+        if (ok) {
+          ranks++;
+          for (const s of SUITS) if (!used.has(RANKS[r - 2] + s)) outs++;
+        }
+      }
+      if (ranks >= 2) t.push('Open-ended straight draw: about ' + outs + ' outs, ~' + (outs * mult) + '% to hit by the river.');
+      else if (ranks === 1) t.push('Gutshot straight draw: only ~' + outs + ' outs (~' + (outs * mult) + '%). Weak, don\'t pay much to chase it.');
+    }
+    return t;
+  }
+
+  function boardTips(board) {
+    const t = [];
+    if (board.length < 3) return t;
+    const sc = {}, rc = {};
+    board.forEach(c => { sc[c[1]] = (sc[c[1]] || 0) + 1; rc[c[0]] = (rc[c[0]] || 0) + 1; });
+    if (Object.values(sc).some(n => n >= 3)) t.push('Board has 3+ of one suit: someone may have a flush. Be careful with a weak hand.');
+    if (Object.values(rc).some(n => n >= 2)) t.push('Board is paired: three of a kind or full house is possible for others.');
+    return t;
+  }
+
+  const MADE_TIPS = {
+    'High card': 'Nothing yet. Fold to big bets unless you have a good draw.',
+    'Pair': 'One pair: decent, but not strong. Bet small, fold to heavy raises.',
+    'Two pair': 'Two pair: strong. Bet it for value.',
+    'Three of a kind': 'Three of a kind: very strong. Bet and raise.',
+    'Straight': 'Straight: very strong. Watch for flush chances on the board.',
+    'Flush': 'Flush: very strong. Only a higher flush or full house beats you.',
+    'Full house': 'Full house: monster hand. Get chips in.',
+    'Four of a kind': 'Four of a kind: nearly unbeatable.',
+    'Straight flush': 'Straight flush: the best possible hand.'
+  };
+
+  function getTips(hole, board, made) {
+    let t = [];
+    if (board.length === 0) t = t.concat(preflopTips(hole));
+    else {
+      if (made && MADE_TIPS[made]) t.push(MADE_TIPS[made]);
+      t = t.concat(drawTips(hole, board), boardTips(board));
+    }
+    return t;
+  }
+
+  // ---------- Starting hand rating (Chen formula) ----------
+  function chen(hole) {
+    const [a, b] = hole.slice().sort((x, y) => rv(y) - rv(x));
+    const pts = r => (r === 14 ? 10 : r === 13 ? 8 : r === 12 ? 7 : r === 11 ? 6 : r / 2);
+    const hi = rv(a), lo = rv(b);
+    let s = pts(hi);
+    if (hi === lo) return Math.ceil(Math.max(5, s * 2));
+    if (a[1] === b[1]) s += 2;
+    const gap = hi - lo - 1;
+    s -= gap === 0 ? 0 : gap === 1 ? 1 : gap === 2 ? 2 : gap === 3 ? 4 : 5;
+    if (gap <= 1 && hi < 12) s += 1;
+    return Math.ceil(s);
+  }
+
+  function startVerdict(hole, call, need) {
+    const score = chen(hole);
+    let tier, cls, note, sug;
+    if (score >= 10) { tier = 'Premium'; cls = 'tph-good'; note = 'Top-tier hand. Worth raising and putting chips in.'; }
+    else if (score >= 7) { tier = 'Strong'; cls = 'tph-good'; note = 'Worth betting or raising, unless someone re-raises big.'; }
+    else if (score >= 5) { tier = 'Playable'; cls = 'tph-mid'; note = 'OK to call a small bet. Do not pay a lot to see the flop.'; }
+    else if (score >= 3) { tier = 'Marginal'; cls = 'tph-mid'; note = 'Usually not worth betting on. Only play it when it is free or very cheap.'; }
+    else { tier = 'Weak'; cls = 'tph-bad'; note = 'Not worth betting on. Fold and wait for a better hand.'; }
+    if (call > 0) {
+      if (score >= 7) sug = 'Call / raise';
+      else if (score >= 3) { sug = need <= 0.25 ? 'Call (cheap)' : 'Fold (too pricey)'; if (need > 0.25) cls = 'tph-bad'; }
+      else sug = 'Fold';
+    } else {
+      if (score >= 7) sug = 'Bet / raise';
+      else if (score >= 5) sug = 'Check / small bet';
+      else sug = 'Check / fold';
+    }
+    return { score: score, tier: tier, cls: cls, note: note, sug: sug };
+  }
+
+  // ---------- Bet size tip (maps to Torn's Min / 3BB / 1/2 / Pot / Max buttons; display only) ----------
+  const BTN_NAMES = { '3BB': 'about 3 big blinds', '1/2': 'about half the pot', 'Pot': 'about the pot', 'Min': 'the minimum', 'Max': 'all-in' };
+  function betSizeTip(hole, board, opps, eq, call, sv) {
+    const word = (call > 0 || board.length === 0) ? 'raise' : 'bet'; // before the flop the blinds are already a bet
+    if (board.length === 0) {
+      if (!sv) return null;
+      if (sv.score >= 10) return { btn: '3BB', why: 'Premium hand: ' + word + ' about 3 big blinds' + (call > 0 ? ', or re-raise if someone already raised.' : '.') };
+      if (sv.score >= 7) return { btn: '3BB', why: 'Strong hand: a standard 3 big blind ' + word + '.' };
+      return null;
+    }
+    const fair = 1 / (opps + 1);
+    const draw = drawTips(hole, board).some(t => /Flush draw|Open-ended/.test(t));
+    if (eq >= 0.9) return { btn: 'Pot', why: 'Very strong: ' + word + ' big for value. Max only if you want to commit everything.' };
+    if (eq >= 0.75) return { btn: 'Pot', why: 'Strong hand: ' + word + ' about the pot so worse hands pay to see more.' };
+    if (eq >= 0.55) return { btn: '1/2', why: 'Good hand: ' + word + ' about half the pot.' };
+    if (eq >= fair * 1.4 && opps <= 3) return { btn: 'Min', why: 'Decent hand: a small ' + word + ' keeps weaker hands in and limits your loss.' };
+    if (draw && opps <= 2 && call === 0) return { btn: '1/2', why: 'Strong draw: a half-pot bet can win now or build the pot for when you hit.' };
+    return null;
+  }
+
+  const CHEAT = [
+    ['Straight flush', '5 in a row, same suit'],
+    ['Four of a kind', '4 same rank'],
+    ['Full house', '3 of a kind + a pair'],
+    ['Flush', '5 same suit (any order)'],
+    ['Straight', '5 in a row, mixed suits'],
+    ['Three of a kind', '3 same rank'],
+    ['Two pair', 'two different pairs'],
+    ['Pair', '2 same rank'],
+    ['High card', 'none of the above']
+  ];
+
+  // ---------- Passive DOM reading (best effort) ----------
+  // Torn changes its markup; this only READS class names / alt text of cards already on screen.
+  const TORN_CARD = /(?:^|\s)(hearts|diamonds|spades|clubs)-(10|[2-9]|[AJQK])(?:_|\s|$)/i;
+  function cardFromElement(el) {
+    const tcn = typeof el.className === 'string' ? el.className : '';
+    const tm = tcn.match(TORN_CARD);
+    if (tm) return (tm[2] === '10' ? 'T' : tm[2].toUpperCase()) + SUIT_WORDS[tm[1].toLowerCase()];
+    const hay = ((el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className) + ' ' +
+      (el.getAttribute('alt') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('data-card') || '')).toLowerCase();
+    if (!hay.trim()) return null;
+    let suit = null, rank = null;
+    for (const w in SUIT_WORDS) if (hay.includes(w)) { suit = SUIT_WORDS[w]; break; }
+    if (!suit) return null;
+    const rm = hay.match(/(?:^|[^a-z0-9])(10|[2-9]|ace|king|queen|jack|ten|[ajqk])(?:[^a-z0-9]|$)/);
+    if (rm) rank = RANK_WORDS[rm[1]] || rm[1].toUpperCase();
+    if (!rank || RANKS.indexOf(rank) < 0) return null;
+    return rank + suit;
+  }
+
+  function reallyVisible(el) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    for (let n = el, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+    }
+    return true;
+  }
+
+  function detectCards() {
+    const found = [];
+    const byCard = {};
+    document.querySelectorAll('[class*="card" i], img[alt], [aria-label], [data-card]').forEach(el => {
+      if (el.closest('#tph-box')) return;
+      if (el.offsetParent === null) return; // hidden
+      const c = cardFromElement(el);
+      if (c && reallyVisible(el)) {
+        const r = el.getBoundingClientRect();
+        const par = el.parentElement;
+        const ratio = r.height ? r.width / r.height : 0;
+        const ok = !!par && typeof par.className === 'string' && /front___/.test(par.className) && ratio > 0.55 && ratio < 0.85;
+        const entry = { c: c, x: r.left, y: r.top, w: r.width, ok: ok, inBoard: !!el.closest('[class*="cardWrap"]'), inHand: !!el.closest('[class*="hand___"]') };
+        // a look-alike can carry the SAME card as a real one: keep the real card face, not the first one found
+        const prev = byCard[c];
+        if (!prev) { byCard[c] = entry; found.push(entry); }
+        else if (!prev.ok && ok) { found[found.indexOf(prev)] = entry; byCard[c] = entry; }
+      }
+    });
+    return found;
+  }
+
+  // ---------- UI ----------
+  const CSS = `
+#tph-box{position:fixed;right:10px;bottom:10px;z-index:99999;width:252px;font:12px/1.4 Georgia,"Times New Roman",serif;color:#f3ead2;border-radius:16px;border:3px solid #c9a227;background:radial-gradient(ellipse at 50% 30%,#13804f 0%,#0b5d3b 55%,#06361f 100%);box-shadow:0 0 0 4px #3a2212,0 8px 22px rgba(0,0,0,.75),inset 0 0 26px rgba(0,0,0,.55)}
+#tph-box,#tph-box *{box-sizing:border-box}
+#tph-head{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;cursor:pointer;border-bottom:1px solid rgba(201,162,39,.5);letter-spacing:1px;font-weight:bold;font-size:12px;color:#f5d76e;text-shadow:0 1px 2px #000}
+#tph-head .tph-s{color:#fff}
+#tph-head .tph-r{color:#e0453a}
+#tph-body{padding:9px 11px 11px;max-height:80vh;overflow-y:auto}
+#tph-box label{display:block;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#e7d9a8;margin-bottom:5px}
+#tph-box input,#tph-box select{width:100%;margin-top:2px;padding:4px 6px;background:#fbf6e6;color:#1c1c1c;border:1px solid #c9a227;border-radius:5px;font:13px Georgia,serif;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
+.tph-row{display:flex;gap:6px}
+.tph-row label{flex:1;min-width:0}
+.tph-btns{display:flex;gap:7px;margin:4px 0 6px}
+.tph-btn{flex:1;padding:6px 4px;border-radius:16px;border:1px solid #7a5d0a;cursor:pointer;font:bold 11px Georgia,serif;letter-spacing:1px;text-transform:uppercase;color:#2b1d00;background:linear-gradient(#f9e28a,#d9ab2b 55%,#b38612);box-shadow:0 2px 0 #6b4f06,0 3px 5px rgba(0,0,0,.5)}
+.tph-btn:hover{filter:brightness(1.1)}
+.tph-btn:active{transform:translateY(1px);box-shadow:0 1px 0 #6b4f06}
+.tph-btn.tph-dark{background:linear-gradient(#3b3b3b,#1b1b1b);color:#f5d76e;border-color:#c9a227;width:100%;margin-top:7px}
+#tph-box label.tph-auto{display:flex;align-items:center;gap:5px;text-transform:none;letter-spacing:0;font-size:11px;margin:2px 0 6px;cursor:pointer}
+#tph-box label.tph-auto input{width:auto;margin:0}
+.tph-panel{margin-top:7px;padding:8px;background:rgba(0,0,0,.38);border:1px solid rgba(201,162,39,.45);border-radius:9px}
+.tph-panel:empty{display:none}
+.tph-cards{display:flex;align-items:center;justify-content:center;gap:4px;margin-bottom:6px;flex-wrap:wrap}
+.tph-gap{width:10px}
+.tph-card{width:28px;height:40px;background:linear-gradient(#fff,#efe9d8);border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:bold 13px/1.1 Georgia,serif;color:#111;box-shadow:0 2px 4px rgba(0,0,0,.6)}
+.tph-card.tph-red{color:#c4221a}
+.tph-card i{font-style:normal;font-size:15px}
+.tph-made{text-align:center;color:#f5d76e;font-weight:bold;letter-spacing:1px;margin-bottom:4px}
+.tph-eqnum{text-align:center;font-size:24px;font-weight:bold;color:#fff3b0;text-shadow:0 2px 3px #000}
+.tph-eqlbl{text-align:center;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#cfc39a}
+.tph-bar{height:8px;border-radius:4px;background:rgba(0,0,0,.6);margin:5px 0;overflow:hidden;border:1px solid rgba(201,162,39,.4)}
+.tph-bar b{display:block;height:100%}
+.tph-odds{text-align:center;font-size:11px;color:#d8cca0}
+.tph-badge{display:block;text-align:center;margin-top:6px;padding:5px 6px;border-radius:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:11px;border:1px solid}
+.tph-good{background:#1c7a3d;color:#eaffee;border-color:#7be39b}
+.tph-mid{background:#8a6a12;color:#fff3c8;border-color:#f5d76e}
+.tph-bad{background:#8e1d17;color:#ffe9e7;border-color:#ff9a92}
+.tph-size{margin-top:6px;text-align:center;font-size:11px;color:#f3ead2}
+.tph-size b{color:#f5d76e}
+.tph-size span{display:block;margin-top:2px;font-size:10px;color:#cfc39a}
+.tph-start{text-align:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(201,162,39,.4)}
+.tph-chip{display:inline-block;padding:2px 9px;border-radius:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:10px;border:1px solid}
+.tph-startnote{margin-top:4px;font-size:11px;color:#e9dfbd}
+.tph-note{margin-top:5px;font-size:10px;color:#b8ae88;text-align:center;font-style:italic}
+.tph-tipsbox b{color:#f5d76e;letter-spacing:1px}
+.tph-tipsbox div{margin-top:4px;padding-left:12px;text-indent:-12px}
+.tph-cheat div{padding:1px 0}
+.tph-cheat b{color:#f5d76e}
+`;
+  const st = document.createElement('style');
+  st.textContent = CSS;
+  document.head.appendChild(st);
+
+  const SYM = { h: '\u2665', d: '\u2666', s: '\u2660', c: '\u2663' };
+  function cardHtml(c) {
+    const red = c[1] === 'h' || c[1] === 'd';
+    return '<span class="tph-card' + (red ? ' tph-red' : '') + '">' + (c[0] === 'T' ? '10' : c[0]) + '<i>' + SYM[c[1]] + '</i></span>';
+  }
+
+  const box = document.createElement('div');
+  box.id = 'tph-box';
+  box.innerHTML = `
+    <div id="tph-head"><span><span class="tph-s">\u2660</span> FREAKY POKER HELPER <span class="tph-r">\u2666</span></span><span id="tph-tog">\u2013</span></div>
+    <div id="tph-body">
+      <label>Your hole cards<input id="tph-hole" type="text" placeholder="Ah Kd"></label>
+      <label>Board<input id="tph-board" type="text" placeholder="2c 7d Ts"></label>
+      <div class="tph-row">
+        <label>Opps<input id="tph-opps" type="number" min="1" max="8" value="1"></label>
+        <label>Pot<input id="tph-pot" type="number" min="0"></label>
+        <label>To call<input id="tph-call" type="number" min="0"></label>
+      </div>
+      <label>Opponents' hands<select id="tph-range"><option value="auto">Auto (reads the table)</option><option value="random">Any hand</option><option value="typical">Typical (top half)</option><option value="tight">Tight (top quarter)</option></select></label>
+      <div class="tph-btns">
+        <button id="tph-go" class="tph-btn">Deal odds</button>
+        <button id="tph-scan" class="tph-btn">Read table</button>
+      </div>
+      <label class="tph-auto"><input id="tph-auto" type="checkbox"> Auto-read table (2s)</label>
+      <div id="tph-src" class="tph-note"></div>
+      <div id="tph-out" class="tph-panel"></div>
+      <div id="tph-tips" class="tph-panel tph-tipsbox"></div>
+      <button id="tph-cheat-btn" class="tph-btn tph-dark">\u2660 Hand rankings</button>
+      <div id="tph-cheat" class="tph-panel tph-cheat" style="display:none"></div>
+    </div>`;
+  document.body.appendChild(box);
+  const $ = id => document.getElementById(id);
+
+  // ---------- Drag to move (mouse + touch), position remembered ----------
+  let dragMoved = false;
+  (function () {
+    const head = $('tph-head');
+    head.style.touchAction = 'none';
+    head.style.cursor = 'move';
+    function place(x, y) {
+      x = Math.max(0, Math.min(window.innerWidth - box.offsetWidth, x));
+      y = Math.max(0, Math.min(window.innerHeight - 40, y)); // keep the header reachable
+      box.style.left = x + 'px';
+      box.style.top = y + 'px';
+      box.style.right = 'auto';
+      box.style.bottom = 'auto';
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem('tph-pos') || 'null');
+      if (saved && typeof saved.x === 'number') place(saved.x, saved.y);
+    } catch (e) {}
+    let sx = 0, sy = 0, ox = 0, oy = 0, down = false;
+    head.addEventListener('pointerdown', e => {
+      down = true;
+      dragMoved = false;
+      const r = box.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
+      try { head.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    head.addEventListener('pointermove', e => {
+      if (!down) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!dragMoved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      dragMoved = true;
+      place(ox + dx, oy + dy);
+    });
+    function end() {
+      if (!down) return;
+      down = false;
+      if (dragMoved) {
+        const r = box.getBoundingClientRect();
+        try { localStorage.setItem('tph-pos', JSON.stringify({ x: r.left, y: r.top })); } catch (e) {}
+      }
+    }
+    head.addEventListener('pointerup', end);
+    head.addEventListener('pointercancel', end);
+    window.addEventListener('resize', () => {
+      if (box.style.left) { const r = box.getBoundingClientRect(); place(r.left, r.top); }
+    });
+  })();
+
+  $('tph-head').addEventListener('click', () => {
+    if (dragMoved) { dragMoved = false; return; }
+    const b = $('tph-body');
+    const hide = b.style.display !== 'none';
+    b.style.display = hide ? 'none' : 'block';
+    $('tph-tog').textContent = hide ? '+' : '\u2013';
+  });
+
+  function calculate() {
+    const hole = parseList($('tph-hole').value);
+    const board = parseList($('tph-board').value).filter(c => !hole.includes(c)).slice(0, 5);
+    const out = $('tph-out');
+    if (hole.length !== 2) { out.textContent = 'Enter exactly 2 hole cards (e.g. Ah Kd).'; return; }
+    if ([0, 3, 4, 5].indexOf(board.length) < 0) { out.textContent = 'Board must be 0, 3, 4 or 5 cards.'; return; }
+    const opps = Math.max(1, Math.min(8, parseInt($('tph-opps').value) || 1));
+    const pot = parseFloat($('tph-pot').value) || 0;
+    const call = parseFloat($('tph-call').value) || 0;
+    const sel = $('tph-range').value;
+    const mode = sel === 'auto' ? autoRange(pot, call) : sel;
+    const eq = equity(hole, board, opps, 3000, RANGE_MIN[mode]);
+    const made = catName(hole.concat(board));
+    const need = call > 0 ? call / (pot + call) : 0;
+    let sug, cls, odds = '';
+    if (call > 0) {
+      odds = 'Pot odds need ' + (need * 100).toFixed(1) + '%';
+      if (eq > need) { sug = 'Call / raise (+EV)'; cls = 'tph-good'; }
+      else { sug = 'Fold (\u2212EV)'; cls = 'tph-bad'; }
+    } else {
+      const fair = 1 / (opps + 1);
+      if (eq > fair * 1.4) { sug = 'Bet / raise'; cls = 'tph-good'; }
+      else if (eq > fair) { sug = 'Check / small bet'; cls = 'tph-mid'; }
+      else { sug = 'Check / fold'; cls = 'tph-bad'; }
+    }
+    let startHtml = '';
+    let sv = null;
+    if (board.length === 0) {
+      sv = startVerdict(hole, call, need);
+      sug = sv.sug; cls = sv.cls;
+      startHtml = '<div class="tph-start"><span class="tph-chip ' + sv.cls + '">' + sv.tier + '</span> <span>Starting hand \u00b7 score ' + sv.score + '</span><div class="tph-startnote">' + sv.note + '</div></div>';
+    }
+    const bs = cls === 'tph-bad' ? null : betSizeTip(hole, board, opps, eq, call, sv);
+    const sizeHtml = bs ? '<div class="tph-size">Bet size: <b>' + BTN_NAMES[bs.btn] + '</b> (Torn button: ' + bs.btn + ')<span>' + bs.why + '</span></div>' : '';
+    const col = eq < 0.35 ? '#c4221a' : eq < 0.55 ? '#e0a21f' : '#3fbf6b';
+    out.innerHTML =
+      '<div class="tph-cards">' + hole.map(cardHtml).join('') + (board.length ? '<span class="tph-gap"></span>' : '') + board.map(cardHtml).join('') + '</div>' +
+      startHtml +
+      (made ? '<div class="tph-made">' + made + '</div>' : '') +
+      '<div class="tph-eqnum">' + (eq * 100).toFixed(1) + '%</div>' +
+      '<div class="tph-eqlbl">win chance vs ' + opps + ' ' + RANGE_LABEL[mode] + ' hand' + (opps > 1 ? 's' : '') + '</div>' +
+      '<div class="tph-bar"><b style="width:' + (eq * 100).toFixed(1) + '%;background:' + col + '"></b></div>' +
+      (odds ? '<div class="tph-odds">' + odds + '</div>' : '') +
+      '<span class="tph-badge ' + cls + '">' + sug + '</span>' +
+      sizeHtml +
+      '<div class="tph-note">Opponents assumed: ' + RANGE_LABEL[mode] + (sel === 'auto' ? ' (auto)' : '') + '. A rough estimate, not their real cards.</div>';
+    const tips = getTips(hole, board, made);
+    tips.push('Suits never outrank each other in poker. They only matter for making flushes.');
+    $('tph-tips').innerHTML = '<b>\u2663 DEALER TIPS</b>' + tips.map(x => '<div>\u2022 ' + x + '</div>').join('');
+  }
+
+  $('tph-cheat').innerHTML = CHEAT.map((h, i) => '<div>' + (i + 1) + '. <b>' + h[0] + '</b> \u2013 ' + h[1] + '</div>').join('');
+  $('tph-cheat-btn').addEventListener('click', () => {
+    const c = $('tph-cheat');
+    c.style.display = c.style.display === 'none' ? 'block' : 'none';
+  });
+
+  // Work out which detected cards are yours and which are the board, from where they sit on screen:
+  // the board is a row of 3-5 cards at the same height; yours are the other two (lowest on screen if more).
+  function splitCards(list) {
+    const pool = list.filter(o => o.ok);
+    if (pool.length) list = pool; // drop look-alike elements that are not real card faces
+    if (list.some(o => o.inBoard || o.inHand)) {
+      const board = list.filter(o => o.inBoard).sort((a, b) => a.x - b.x);
+      let hole = list.filter(o => o.inHand && !o.inBoard);
+      if (hole.length > 2) {
+        // your cards are drawn bigger than the small opponent cards shown at showdown
+        const maxW = Math.max.apply(null, hole.map(o => o.w));
+        const big = hole.filter(o => o.w >= maxW - 2);
+        hole = (big.length >= 2 ? big : hole).sort((a, b) => a.x - b.x);
+        if (hole.length > 2) hole = hole.slice(-2);
+      } else hole.sort((a, b) => a.x - b.x);
+      return { hole: hole.map(o => o.c), board: board.map(o => o.c) };
+    }
+    const rows = [];
+    list.forEach(o => {
+      const row = rows.find(r => Math.abs(r.y - o.y) < 8);
+      if (row) row.items.push(o); else rows.push({ y: o.y, items: [o] });
+    });
+    const boardRow = rows.filter(r => r.items.length >= 3 && r.items.length <= 5).sort((a, b) => b.items.length - a.items.length)[0];
+    const boardItems = boardRow ? boardRow.items.slice().sort((a, b) => a.x - b.x) : [];
+    let rest = list.filter(o => boardItems.indexOf(o) < 0);
+    if (rest.length > 2) rest = rest.sort((a, b) => b.y - a.y).slice(0, 2);
+    rest = rest.sort((a, b) => a.x - b.x);
+    return { hole: rest.slice(0, 2).map(o => o.c), board: boardItems.map(o => o.c) };
+  }
+
+  // Passive reading of what is already on screen: pot, the Call button, and player seats.
+  // Torn's markup is not documented, so these are best-effort guesses; fields stay editable.
+  function num(s) { const n = parseFloat(String(s).replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; }
+  function detectTable() {
+    const res = { pot: null, call: null, opps: null };
+    const els = Array.prototype.filter.call(document.querySelectorAll('body *'), el => !el.closest('#tph-box') && el.offsetParent !== null);
+    // pot: a short element reading like "Pot: $500", or a "Pot" label next to the amount
+    for (const el of els) {
+      if (el.children.length > 3) continue;
+      const t = (el.textContent || '').trim();
+      if (t.length > 40) continue;
+      let m = t.match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
+      if (!m && el.tagName !== 'BUTTON' && /^pot:?$/i.test(t) && el.parentElement) {
+        const pt = (el.parentElement.textContent || '').trim();
+        if (pt.length <= 60) m = pt.match(/\$?\s*([\d,]+(?:\.\d+)?)/);
+      }
+      if (m) { res.pot = num(m[1]); break; }
+    }
+    // to call: a "Call $100" button; a "Check" button means nothing to call
+    for (const el of els) {
+      if (el.children.length > 2) continue;
+      const t = (el.textContent || '').trim();
+      if (t.length > 30) continue;
+      const m = t.match(/^call\b\D{0,6}\$?\s*([\d,]+)/i);
+      if (m) { res.call = num(m[1]); break; }
+      if (/^check$/i.test(t)) res.call = 0;
+    }
+    // opponents (Torn): each seat has a "hand___" box with two small cards; folded seats say "Folded"
+    const hands = Array.prototype.filter.call(document.querySelectorAll('[class*="hand___"]'), el =>
+      /(^|\s)hand___/.test(typeof el.className === 'string' ? el.className : '') && !el.closest('#tph-box') && el.offsetParent !== null);
+    const labels = Array.prototype.map.call(document.querySelectorAll('p[class*="state"]'), el => (el.textContent || '').trim());
+    res.aggr = {
+      raises: labels.filter(t => /^(raise|bet)$/i.test(t)).length,
+      allins: labels.filter(t => /^all.?in$/i.test(t)).length,
+      calls: labels.filter(t => /^call$/i.test(t)).length
+    };
+    const foldedN = Array.prototype.filter.call(document.querySelectorAll('p[class*="state"]'), el =>
+      /^fold(ed)?$/i.test((el.textContent || '').trim()) && el.offsetParent !== null).length;
+    if (hands.length >= 2) res.opps = Math.max(1, Math.min(8, hands.length - foldedN - 1));
+    // fallback: count player seats by class name (guess, minus you)
+    const seatRe = /(^|[\s_-])(player|seat)([\s_-]|$)/i;
+    const seats = Array.prototype.filter.call(document.querySelectorAll('[class]'), el =>
+      typeof el.className === 'string' && seatRe.test(el.className) && !el.closest('#tph-box') && el.offsetParent !== null);
+    const top = seats.filter(e => !seats.some(o => o !== e && o.contains(e)));
+    const active = top.filter(e => !/fold|empty|sit-?out|inactive|away/i.test(e.className));
+    const selfN = active.filter(e => /(^|[\s_-])(you|me|self|hero|mine|own|current)([\s_-]|$)/i.test(e.className)).length;
+    if (res.opps === null && active.length >= 2 && active.length <= 10) res.opps = Math.max(1, Math.min(8, active.length - (selfN || 1)));
+    return res;
+  }
+
+  let tableAggr = null;
+  function autoRange(pot, call) {
+    if (tableAggr && tableAggr.raises + tableAggr.allins > 0) return 'tight';
+    if (call > 0 && pot > 0 && call / pot >= 0.5) return 'tight';
+    if (call > 0 || (tableAggr && tableAggr.calls > 0)) return 'typical';
+    return 'random';
+  }
+
+  let lastSig = '';
+  function readScreenInner() {
+    const found = detectCards();
+    const sp = splitCards(found);
+    const cards = sp.hole.concat(sp.board);
+    const tb = detectTable();
+    tableAggr = tb.aggr || null;
+    if (tb.pot !== null) $('tph-pot').value = tb.pot;
+    if (tb.call !== null) $('tph-call').value = tb.call;
+    if (tb.opps !== null) $('tph-opps').value = tb.opps;
+    const q = v => (v === null ? '?' : v);
+    $('tph-src').textContent = 'Read: pot ' + q(tb.pot) + ' · to call ' + q(tb.call) + ' · opps ' + q(tb.opps) + (tb.opps !== null ? ' (guess)' : '');
+    if (sp.hole.length < 2) { $('tph-out').textContent = 'Could not find your two cards. Enter them manually, or press Read table again once they are face up.'; return; }
+    const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps].join();
+    if (sig === lastSig) return;
+    lastSig = sig;
+    // Verify these against the table: card positions are a best guess.
+    $('tph-hole').value = sp.hole.join(' ');
+    $('tph-board').value = sp.board.join(' ');
+    calculate();
+  }
+  function readScreen() {
+    try { readScreenInner(); }
+    catch (e) {
+      $('tph-out').textContent = 'Could not read the table. Enter your cards manually.';
+    }
+  }
+
+  $('tph-go').addEventListener('click', calculate);
+  $('tph-scan').addEventListener('click', () => { lastSig = ''; readScreen(); });
+  let timer = null;
+  $('tph-auto').addEventListener('change', e => {
+    clearInterval(timer);
+    if (e.target.checked) timer = setInterval(readScreen, 2000);
+  });
+})();
