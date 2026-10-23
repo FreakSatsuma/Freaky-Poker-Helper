@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.2
+// @version      1.0.3
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -68,50 +68,59 @@
     return out;
   }
 
-  // ---------- Evaluator ----------
-  function score5(cards) {
-    const r = cards.map(c => RANKS.indexOf(c[0]) + 2).sort((a, b) => b - a);
-    const flush = cards.every(c => c[1] === cards[0][1]);
-    const counts = {};
-    r.forEach(v => (counts[v] = (counts[v] || 0) + 1));
-    const groups = Object.entries(counts)
-      .map(([v, n]) => [n, +v])
-      .sort((a, b) => b[0] - a[0] || b[1] - a[1]);
-    let straightHigh = 0;
-    const uniq = [...new Set(r)];
-    if (uniq.length === 5) {
-      if (uniq[0] - uniq[4] === 4) straightHigh = uniq[0];
-      else if (uniq.join() === '14,5,4,3,2') straightHigh = 5;
-    }
-    let cat;
-    if (straightHigh && flush) cat = 8;
-    else if (groups[0][0] === 4) cat = 7;
-    else if (groups[0][0] === 3 && groups[1][0] === 2) cat = 6;
-    else if (flush) cat = 5;
-    else if (straightHigh) cat = 4;
-    else if (groups[0][0] === 3) cat = 3;
-    else if (groups[0][0] === 2 && groups[1][0] === 2) cat = 2;
-    else if (groups[0][0] === 2) cat = 1;
-    else cat = 0;
-    let tb = straightHigh ? [straightHigh] : groups.map(g => g[1]);
-    let s = cat;
-    for (let i = 0; i < 5; i++) s = s * 15 + (tb[i] || 0);
-    return s;
+  // ---------- Evaluator (fast, no allocations) ----------
+  // Cards are small integers: id = (rank - 2) * 4 + suit index (suit order = SUITS), so rank = (id >> 2) + 2.
+  const CARD_ID = {}, ID_STR = [];
+  for (let r = 0; r < 13; r++) for (let su = 0; su < 4; su++) { CARD_ID[RANKS[r] + SUITS[su]] = r * 4 + su; ID_STR[r * 4 + su] = RANKS[r] + SUITS[su]; }
+  const RC = new Int8Array(15), SC = new Int8Array(4), SM = new Int32Array(4), TB = new Int8Array(5);
+  function enc(cat) { return ((((cat * 15 + TB[0]) * 15 + TB[1]) * 15 + TB[2]) * 15 + TB[3]) * 15 + TB[4]; }
+  function straightHigh(m) {
+    if (m & 16384) m |= 2; // an ace also counts as low
+    for (let h = 14; h >= 5; h--) if (((m >> (h - 4)) & 31) === 31) return h;
+    return 0;
   }
-
-  function best7(cards) {
-    if (cards.length <= 5) return score5(cards);
-    let best = 0;
-    const n = cards.length;
-    for (let a = 0; a < n - 4; a++)
-      for (let b = a + 1; b < n - 3; b++)
-        for (let c = b + 1; c < n - 2; c++)
-          for (let d = c + 1; d < n - 1; d++)
-            for (let e = d + 1; e < n; e++) {
-              const s = score5([cards[a], cards[b], cards[c], cards[d], cards[e]]);
-              if (s > best) best = s;
-            }
-    return best;
+  // Write the highest ranks into TB[start...], skipping two excluded ranks. mask === -1 means "ranks present in RC".
+  function fillTop(start, count, ex1, ex2, mask) {
+    let k = 0;
+    for (let r = 14; r >= 2 && k < count; r--) {
+      if (r === ex1 || r === ex2) continue;
+      if (mask === -1 ? RC[r] > 0 : (mask & (1 << r))) TB[start + k++] = r;
+    }
+  }
+  function evalIds(ids, n) {
+    RC.fill(0); SC.fill(0); SM.fill(0);
+    let all = 0;
+    for (let i = 0; i < n; i++) {
+      const id = ids[i], r = (id >> 2) + 2, su = id & 3;
+      RC[r]++; SC[su]++; SM[su] |= 1 << r; all |= 1 << r;
+    }
+    let fs = -1;
+    for (let su = 0; su < 4; su++) if (SC[su] >= 5) fs = su;
+    if (fs >= 0) {
+      const sf = straightHigh(SM[fs]);
+      if (sf) { TB.fill(0); TB[0] = sf; return enc(8); }
+    }
+    let quad = 0, t1 = 0, t2 = 0, p1 = 0, p2 = 0;
+    for (let r = 14; r >= 2; r--) {
+      const c = RC[r];
+      if (c === 4) { if (!quad) quad = r; }
+      else if (c === 3) { if (!t1) t1 = r; else if (!t2) t2 = r; }
+      else if (c === 2) { if (!p1) p1 = r; else if (!p2) p2 = r; }
+    }
+    if (quad) { TB.fill(0); TB[0] = quad; fillTop(1, 1, quad, 0, -1); return enc(7); }
+    if (t1 && (t2 || p1)) { TB.fill(0); TB[0] = t1; TB[1] = t2 > p1 ? t2 : p1; return enc(6); }
+    if (fs >= 0) { TB.fill(0); fillTop(0, 5, 0, 0, SM[fs]); return enc(5); }
+    const sh = straightHigh(all);
+    if (sh) { TB.fill(0); TB[0] = sh; return enc(4); }
+    if (t1) { TB.fill(0); TB[0] = t1; fillTop(1, 2, t1, 0, -1); return enc(3); }
+    if (p1 && p2) { TB.fill(0); TB[0] = p1; TB[1] = p2; fillTop(2, 1, p1, p2, -1); return enc(2); }
+    if (p1) { TB.fill(0); TB[0] = p1; fillTop(1, 3, p1, 0, -1); return enc(1); }
+    TB.fill(0); fillTop(0, 5, 0, 0, -1); return enc(0);
+  }
+  const TMP = new Int8Array(7);
+  function best7(cards) { // cards as strings like "Ah"; 5 to 7 cards
+    for (let i = 0; i < cards.length; i++) TMP[i] = CARD_ID[cards[i]];
+    return evalIds(TMP, cards.length);
   }
 
   const CAT_NAMES = ['High card', 'Pair', 'Two pair', 'Three of a kind', 'Straight', 'Flush', 'Full house', 'Four of a kind', 'Straight flush'];
@@ -122,50 +131,85 @@
     return CAT_NAMES[s];
   }
 
-  const HS_CACHE = {};
-  function handScore(a, b) {
-    const k = a < b ? a + b : b + a;
-    let v = HS_CACHE[k];
-    if (v === undefined) { v = chen([a, b]); HS_CACHE[k] = v; }
-    return v;
-  }
   // Opponent range: "any" = random hands, "typical" = roughly the top half of starting hands, "tight" = top quarter.
   const RANGE_MIN = { random: -99, typical: 4, tight: 6 };
   const RANGE_LABEL = { random: 'random', typical: 'typical', tight: 'tight' };
 
-  function equity(hole, board, opps, iters, minScore) {
-    const used = new Set([...hole, ...board]);
-    const deck = [];
-    for (const r of RANKS) for (const s of SUITS) if (!used.has(r + s)) deck.push(r + s);
-    let win = 0, tie = 0;
-    const need = 5 - board.length;
+  const HS_ID = new Int16Array(52 * 52).fill(-100); // starting-hand score by card ids, cached
+  function handScoreIds(a, b) {
+    let v = HS_ID[a * 52 + b];
+    if (v === -100) { v = chen([ID_STR[a], ID_STR[b]]); HS_ID[a * 52 + b] = v; HS_ID[b * 52 + a] = v; }
+    return v;
+  }
+
+  function newEquityJob(hole, board, opps, minScore) {
+    const h = hole.map(c => CARD_ID[c]), bd = board.map(c => CARD_ID[c]);
+    const used = new Uint8Array(52);
+    h.concat(bd).forEach(id => { used[id] = 1; });
+    const rest = [];
+    for (let id = 0; id < 52; id++) if (!used[id]) rest.push(id);
+    const cards = new Int8Array(7);
+    cards[0] = h[0]; cards[1] = h[1];
+    for (let i = 0; i < bd.length; i++) cards[2 + i] = bd[i];
+    return { deck: Int8Array.from(rest), cards: cards, opp: new Int8Array(7), need: 5 - bd.length, have: bd.length, opps: opps, minScore: minScore, win: 0, tie: 0, n: 0 };
+  }
+
+  function stepEquity(job, iters) {
+    const deck = job.deck, dl = deck.length, need = job.need, have = job.have, cards = job.cards, opp = job.opp, opps = job.opps, minScore = job.minScore;
+    const filter = minScore > -50;
     for (let i = 0; i < iters; i++) {
       // partial Fisher-Yates: first the rest of the board, then each opponent's two cards
       for (let k = 0; k < need; k++) {
-        const j = k + Math.floor(Math.random() * (deck.length - k));
-        [deck[k], deck[j]] = [deck[j], deck[k]];
+        const j = k + ((Math.random() * (dl - k)) | 0);
+        const t = deck[k]; deck[k] = deck[j]; deck[j] = t;
+        cards[2 + have + k] = deck[k];
       }
-      const fullBoard = board.concat(deck.slice(0, need));
-      const mine = best7(hole.concat(fullBoard));
+      const mine = evalIds(cards, 7);
+      for (let k = 2; k < 7; k++) opp[k] = cards[k];
       let bestOpp = -1, nBest = 0;
       for (let o = 0; o < opps; o++) {
         const pos = need + o * 2;
         let tries = 0;
         do {
           for (let k = pos; k < pos + 2; k++) {
-            const j = k + Math.floor(Math.random() * (deck.length - k));
-            [deck[k], deck[j]] = [deck[j], deck[k]];
+            const j = k + ((Math.random() * (dl - k)) | 0);
+            const t = deck[k]; deck[k] = deck[j]; deck[j] = t;
           }
           tries++;
-        } while (minScore > -50 && handScore(deck[pos], deck[pos + 1]) < minScore && tries < 40);
-        const oh = [deck[pos], deck[pos + 1]];
-        const sc = best7(oh.concat(fullBoard));
+        } while (filter && handScoreIds(deck[pos], deck[pos + 1]) < minScore && tries < 40);
+        opp[0] = deck[pos]; opp[1] = deck[pos + 1];
+        const sc = evalIds(opp, 7);
         if (sc > bestOpp) { bestOpp = sc; nBest = 1; } else if (sc === bestOpp) nBest++;
       }
-      if (mine > bestOpp) win++;
-      else if (mine === bestOpp) tie += 1 / (nBest + 1);
+      if (mine > bestOpp) job.win++;
+      else if (mine === bestOpp) job.tie += 1 / (nBest + 1);
+      job.n++;
     }
-    return (win + tie) / iters;
+  }
+
+  // Runs the simulation in short slices (about 10 ms each) so the page never freezes, stops early when the
+  // answer is already precise, remembers recent answers, and drops the job if a newer calculation starts.
+  let calcToken = 0;
+  const eqCache = new Map();
+  function runEquity(hole, board, opps, mode, done) {
+    const key = hole.join('') + '|' + board.join('') + '|' + opps + '|' + mode;
+    if (eqCache.has(key)) { done(eqCache.get(key)); return; }
+    const token = ++calcToken;
+    const job = newEquityJob(hole, board, opps, RANGE_MIN[mode]);
+    const MAX = 3000;
+    (function tick() {
+      if (token !== calcToken) return; // a newer calculation replaced this one
+      const t0 = performance.now();
+      do { stepEquity(job, 50); } while (job.n < MAX && performance.now() - t0 < 10);
+      const p = (job.win + job.tie) / job.n;
+      if (job.n >= MAX || (job.n >= 1000 && Math.sqrt(p * (1 - p) / job.n) < 0.007)) {
+        if (eqCache.size > 40) eqCache.delete(eqCache.keys().next().value);
+        eqCache.set(key, p);
+        done(p);
+        return;
+      }
+      setTimeout(tick, 0);
+    })();
   }
 
   // ---------- Beginner tips ----------
@@ -363,10 +407,8 @@
     return true;
   }
 
-  function detectCards() {
-    const found = [];
-    const byCard = {};
-    document.querySelectorAll('[class*="card" i], img[alt], [aria-label], [data-card]').forEach(el => {
+  function collectCards(nodes, found, byCard) {
+    nodes.forEach(el => {
       if (el.closest('#tph-box')) return;
       if (el.offsetParent === null) return; // hidden
       const c = cardFromElement(el);
@@ -382,12 +424,26 @@
         else if (!prev.ok && ok) { found[found.indexOf(prev)] = entry; byCard[c] = entry; }
       }
     });
+  }
+
+  const CARD_FAST = '[class*="hearts-"],[class*="diamonds-"],[class*="spades-"],[class*="clubs-"]';
+  const CARD_SLOW = '[class*="card" i], img[alt], [aria-label], [data-card]';
+  let lastCardScan = 0;
+  function detectCards(force) {
+    const found = [], byCard = {};
+    collectCards(document.querySelectorAll(CARD_FAST), found, byCard);
+    // Torn's usual markup is found by the quick selector above. Only when fewer than two cards turn up do we
+    // run the broad scan, and then at most every 8 seconds (Read table always may).
+    if (found.length < 2 && (force || Date.now() - lastCardScan > 8000)) {
+      lastCardScan = Date.now();
+      collectCards(document.querySelectorAll(CARD_SLOW), found, byCard);
+    }
     return found;
   }
 
   // ---------- UI ----------
   const CSS = `
-#tph-box{position:fixed;right:10px;bottom:10px;z-index:99999;width:252px;font:12px/1.4 Georgia,"Times New Roman",serif;color:#f3ead2;border-radius:16px;border:3px solid #c9a227;background:radial-gradient(ellipse at 50% 30%,#13804f 0%,#0b5d3b 55%,#06361f 100%);box-shadow:0 0 0 4px #3a2212,0 8px 22px rgba(0,0,0,.75),inset 0 0 26px rgba(0,0,0,.55)}
+#tph-box{position:fixed;contain:layout style;right:10px;bottom:10px;z-index:99999;width:252px;font:12px/1.4 Georgia,"Times New Roman",serif;color:#f3ead2;border-radius:16px;border:3px solid #c9a227;background:radial-gradient(ellipse at 50% 30%,#13804f 0%,#0b5d3b 55%,#06361f 100%);box-shadow:0 0 0 4px #3a2212,0 8px 22px rgba(0,0,0,.75),inset 0 0 26px rgba(0,0,0,.55)}
 #tph-box,#tph-box *{box-sizing:border-box}
 #tph-head{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;cursor:pointer;border-bottom:1px solid rgba(201,162,39,.5);letter-spacing:1px;font-weight:bold;font-size:12px;color:#f5d76e;text-shadow:0 1px 2px #000}
 #tph-head .tph-s{color:#fff}
@@ -473,7 +529,8 @@
 
   // Only show on the Hold'em table. Torn can change pages without a full reload, so keep checking the address.
   function onPoker() { return /[?&]sid=holdem(&|$)/.test(location.search); }
-  function syncVisibility() { box.style.display = onPoker() ? '' : 'none'; }
+  let shownNow = null;
+  function syncVisibility() { const v = onPoker(); if (v !== shownNow) { shownNow = v; box.style.display = v ? '' : 'none'; } }
   syncVisibility();
   window.addEventListener('popstate', syncVisibility);
   window.addEventListener('hashchange', syncVisibility);
@@ -534,9 +591,12 @@
     const hide = b.style.display !== 'none';
     b.style.display = hide ? 'none' : 'block';
     $('tph-tog').textContent = hide ? '+' : '\u2013';
+    if (!hide && $('tph-auto').checked) readScreen(); // refresh right away when reopened
   });
 
   function calculate() {
+    ++calcToken; // cancels any calculation still running
+    $('tph-out').style.opacity = '';
     const hole = parseList($('tph-hole').value);
     const board = parseList($('tph-board').value).filter(c => !hole.includes(c)).slice(0, 5);
     const out = $('tph-out');
@@ -547,7 +607,16 @@
     const call = parseFloat($('tph-call').value) || 0;
     const sel = $('tph-range').value;
     const mode = sel === 'auto' ? autoRange(pot, call) : sel;
-    const eq = equity(hole, board, opps, 3000, RANGE_MIN[mode]);
+    out.style.opacity = '0.65';
+    const turn = turnState;
+    runEquity(hole, board, opps, mode, eq => {
+      out.style.opacity = '';
+      showResult(hole, board, opps, pot, call, sel, mode, turn, eq);
+    });
+  }
+
+  function showResult(hole, board, opps, pot, call, sel, mode, turn, eq) {
+    const out = $('tph-out');
     const made = catName(hole.concat(board));
     const need = call > 0 ? call / (pot + call) : 0;
     let sug, cls, odds = '';
@@ -569,7 +638,7 @@
       startHtml = '<div class="tph-start"><span class="tph-chip ' + sv.cls + '">' + sv.tier + '</span> <span>Starting hand \u00b7 score ' + sv.score + '</span><div class="tph-startnote">' + sv.note + '</div></div>';
     }
     let waitNote = '';
-    if (turnState === 'wait') {
+    if (turn === 'wait') {
       if (call > 0) waitNote = 'Not your turn yet. Based on the queued call amount.';
       else { sug = 'Waiting for your turn'; cls = 'tph-wait'; waitNote = 'Not your turn yet. The amount to call can still change, so no suggestion yet.'; }
     }
@@ -632,53 +701,78 @@
   // Passive reading of what is already on screen: pot, the Call button, and player seats.
   // Torn's markup is not documented, so these are best-effort guesses; fields stay editable.
   function num(s) { const n = parseFloat(String(s).replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; }
-  function detectTable() {
+  let lastTableScan = 0;
+  function detectTable(force) {
     const res = { pot: null, call: null, opps: null };
-    const els = Array.prototype.filter.call(document.querySelectorAll('body *'), el => !el.closest('#tph-box') && el.offsetParent !== null);
-    // pot: a short element reading like "Pot: $500", or a "Pot" label next to the amount
-    for (const el of els) {
-      if (el.children.length > 3) continue;
-      const t = (el.textContent || '').trim();
-      if (t.length > 40) continue;
-      let m = t.match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
-      if (!m && el.tagName !== 'BUTTON' && /^pot:?$/i.test(t) && el.parentElement) {
-        const pt = (el.parentElement.textContent || '').trim();
-        if (pt.length <= 60) m = pt.match(/\$?\s*([\d,]+(?:\.\d+)?)/);
-      }
-      if (m) { res.pot = num(m[1]); break; }
+    const isQueued = el => /queueable/.test(typeof el.className === 'string' ? el.className : '');
+    const btns = Array.prototype.filter.call(document.querySelectorAll('button[class*="btn___"]'), el => !el.closest('#tph-box') && el.offsetParent !== null);
+    // pot: Torn's pot box reads like "POT: $500"
+    const potBox = document.querySelector('[class*="totalPotWrap"]');
+    if (potBox) {
+      const pm = (potBox.textContent || '').match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
+      if (pm) res.pot = num(pm[1]);
     }
     // to call: a "Call $100" button; a "Check" button means nothing to call
-    for (const el of els) {
-      if (el.children.length > 2) continue;
+    for (const el of btns) {
       const t = (el.textContent || '').trim();
       if (t.length > 30) continue;
       const m = t.match(/^call\b\D{0,6}\$?\s*([\d,]+)/i);
       if (m) { res.call = num(m[1]); break; }
       if (/^check$/i.test(t)) res.call = 0;
     }
+    // Broad page scan: only when the quick lookups failed (Torn changed its markup), and at most every 8 seconds
+    const slowPot = res.pot === null, slowCall = res.call === null && btns.length === 0;
+    if ((slowPot || slowCall) && (force || Date.now() - lastTableScan > 8000)) {
+      lastTableScan = Date.now();
+      const els = Array.prototype.filter.call(document.querySelectorAll('body *'), el => !el.closest('#tph-box') && el.offsetParent !== null);
+      if (slowPot) {
+        for (const el of els) {
+          if (el.children.length > 3) continue;
+          const t = (el.textContent || '').trim();
+          if (t.length > 40) continue;
+          let m = t.match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
+          if (!m && el.tagName !== 'BUTTON' && /^pot:?$/i.test(t) && el.parentElement) {
+            const pt = (el.parentElement.textContent || '').trim();
+            if (pt.length <= 60) m = pt.match(/\$?\s*([\d,]+(?:\.\d+)?)/);
+          }
+          if (m) { res.pot = num(m[1]); break; }
+        }
+      }
+      if (slowCall) {
+        for (const el of els) {
+          if (el.children.length > 2) continue;
+          const t = (el.textContent || '').trim();
+          if (t.length > 30) continue;
+          const m = t.match(/^call\b\D{0,6}\$?\s*([\d,]+)/i);
+          if (m) { res.call = num(m[1]); break; }
+          if (/^check$/i.test(t)) res.call = 0;
+        }
+      }
+    }
     // opponents (Torn): each seat has a "hand___" box with two small cards; folded seats say "Folded"
     const hands = Array.prototype.filter.call(document.querySelectorAll('[class*="hand___"]'), el =>
       /(^|\s)hand___/.test(typeof el.className === 'string' ? el.className : '') && !el.closest('#tph-box') && el.offsetParent !== null);
-    const labels = Array.prototype.map.call(document.querySelectorAll('p[class*="state"]'), el => (el.textContent || '').trim());
+    const stateEls = document.querySelectorAll('p[class*="state"]');
+    const labels = Array.prototype.map.call(stateEls, el => (el.textContent || '').trim());
     res.aggr = {
       raises: labels.filter(t => /^(raise|bet)$/i.test(t)).length,
       allins: labels.filter(t => /^all.?in$/i.test(t)).length,
       calls: labels.filter(t => /^call$/i.test(t)).length
     };
-    const foldedN = Array.prototype.filter.call(document.querySelectorAll('p[class*="state"]'), el =>
+    const foldedN = Array.prototype.filter.call(stateEls, el =>
       /^fold(ed)?$/i.test((el.textContent || '').trim()) && el.offsetParent !== null).length;
     if (hands.length >= 2) res.opps = Math.max(1, Math.min(8, hands.length - foldedN - 1));
-    // fallback: count player seats by class name (guess, minus you)
-    const seatRe = /(^|[\s_-])(player|seat)([\s_-]|$)/i;
-    const seats = Array.prototype.filter.call(document.querySelectorAll('[class]'), el =>
-      typeof el.className === 'string' && seatRe.test(el.className) && !el.closest('#tph-box') && el.offsetParent !== null);
-    const top = seats.filter(e => !seats.some(o => o !== e && o.contains(e)));
-    const active = top.filter(e => !/fold|empty|sit-?out|inactive|away/i.test(e.className));
-    const selfN = active.filter(e => /(^|[\s_-])(you|me|self|hero|mine|own|current)([\s_-]|$)/i.test(e.className)).length;
-    if (res.opps === null && active.length >= 2 && active.length <= 10) res.opps = Math.max(1, Math.min(8, active.length - (selfN || 1)));
+    if (res.opps === null) {
+      // fallback: count player seats by class name (guess, minus you)
+      const seatRe = /(^|[\s_-])(player|seat)([\s_-]|$)/i;
+      const seats = Array.prototype.filter.call(document.querySelectorAll('[class]'), el =>
+        typeof el.className === 'string' && seatRe.test(el.className) && !el.closest('#tph-box') && el.offsetParent !== null);
+      const top = seats.filter(e => !seats.some(o => o !== e && o.contains(e)));
+      const active = top.filter(e => !/fold|empty|sit-?out|inactive|away/i.test(e.className));
+      const selfN = active.filter(e => /(^|[\s_-])(you|me|self|hero|mine|own|current)([\s_-]|$)/i.test(e.className)).length;
+      if (active.length >= 2 && active.length <= 10) res.opps = Math.max(1, Math.min(8, active.length - (selfN || 1)));
+    }
     // whose turn: Torn's live action buttons have no "queueable" class; the greyed pre-action buttons do
-    const btns = Array.prototype.filter.call(document.querySelectorAll('button[class*="btn___"]'), el => !el.closest('#tph-box') && el.offsetParent !== null);
-    const isQueued = el => /queueable/.test(typeof el.className === 'string' ? el.className : '');
     const live = btns.some(el => !isQueued(el) && /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
     res.turn = live ? 'mine' : btns.some(isQueued) ? 'wait' : null;
     return res;
@@ -700,19 +794,21 @@
   }
 
   let lastSig = '';
-  function readScreenInner() {
-    const found = detectCards();
+  function setVal(id, v) { const el = $(id); if (el.value !== String(v)) el.value = v; }
+  function setText(id, t) { const el = $(id); if (el.textContent !== t) el.textContent = t; }
+  function readScreenInner(force) {
+    const found = detectCards(force);
     const sp = splitCards(found);
     const cards = sp.hole.concat(sp.board);
-    const tb = detectTable();
+    const tb = detectTable(force);
     tableAggr = tb.aggr || null;
     turnState = tb.turn;
-    if (tb.pot !== null) $('tph-pot').value = tb.pot;
-    if (tb.call !== null) $('tph-call').value = tb.call;
-    if (tb.opps !== null) $('tph-opps').value = tb.opps;
+    if (tb.pot !== null) setVal('tph-pot', tb.pot);
+    if (tb.call !== null) setVal('tph-call', tb.call);
+    if (tb.opps !== null) setVal('tph-opps', tb.opps);
     const q = v => (v === null ? '?' : v);
-    $('tph-src').textContent = 'Read: pot ' + q(tb.pot) + ' · to call ' + q(tb.call) + ' · opps ' + q(tb.opps) + (tb.opps !== null ? ' (guess)' : '');
-    if (sp.hole.length < 2) { $('tph-out').textContent = 'Could not find your two cards. Enter them manually, or press Read table again once they are face up.'; return; }
+    setText('tph-src', 'Read: pot ' + q(tb.pot) + ' · to call ' + q(tb.call) + ' · opps ' + q(tb.opps) + (tb.opps !== null ? ' (guess)' : ''));
+    if (sp.hole.length < 2) { setText('tph-out', 'Could not find your two cards. Enter them manually, or press Read table again once they are face up.'); return; }
     const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps, tb.turn].join();
     if (sig === lastSig) return;
     lastSig = sig;
@@ -721,19 +817,24 @@
     $('tph-board').value = sp.board.join(' ');
     calculate();
   }
-  function readScreen() {
+  function readScreen(force) {
     if (!onPoker()) return;
-    try { readScreenInner(); }
+    try { readScreenInner(force); }
     catch (e) {
       $('tph-out').textContent = 'Could not read the table. Enter your cards manually.';
     }
   }
 
   $('tph-go').addEventListener('click', () => { turnState = null; calculate(); });
-  $('tph-scan').addEventListener('click', () => { lastSig = ''; readScreen(); });
+  $('tph-scan').addEventListener('click', () => { lastSig = ''; readScreen(true); });
   let timer = null;
+  const idle = window.requestIdleCallback ? f => window.requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(f, 0);
   $('tph-auto').addEventListener('change', e => {
     clearInterval(timer);
-    if (e.target.checked) timer = setInterval(readScreen, 2000);
+    if (e.target.checked) timer = setInterval(() => {
+      // skip while the tab is in the background, off the poker page, or the overlay is collapsed
+      if (document.hidden || !onPoker() || $('tph-body').style.display === 'none') return;
+      idle(() => readScreen());
+    }, 2000);
   });
 })();

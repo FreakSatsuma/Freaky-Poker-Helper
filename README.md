@@ -39,7 +39,7 @@ If the table can't be read (for example while your cards are face-down), type th
 
 ## How the numbers work
 
-- **Win chance** is a Monte Carlo simulation (3,000 random deals) against the number of opponents you give it.
+- **Win chance** is a Monte Carlo simulation (up to 3,000 random deals, stopping early once the answer is precise) against the number of opponents you give it. It runs in short slices so the page never freezes.
 - **Opponent ranges** use a simple starting-hand score; they ignore the board and are a rough guide only.
 - **Starting-hand rating** uses the Chen formula.
 - **Bet size** and **suggestions** are rules of thumb, not exact strategy, and they do not know your stack size.
