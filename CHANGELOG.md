@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.7
+- Fixed 1.0.6 saying "Folded" on every hand. It now needs your own seat label to say so, and never shows it while you can still act.
+
 ## 1.0.6
 - Fixed the opponent count including players who are not in the hand ("Waiting BB" and "Sitting out"), which made win chances read too low.
 - After you fold, the helper says "Folded" and stops giving odds until the next hand.

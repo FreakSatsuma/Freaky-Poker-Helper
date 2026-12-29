@@ -99,6 +99,14 @@ async function pageTests() {
   check('only players in the hand are counted', $('tph-opps').value === '3', $('tph-opps').value);
   b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], me: 'Folded', btns: ['Leave', 'Sit out', 'Show cards'] });
   check('says Folded, without odds, after you fold', b === 'Folded' && !/%/.test($('tph-out').textContent), $('tph-out').textContent);
+  // text near your seat, such as the game log, can also say "folded"
+  const log = '<div><span>FreakSatsuma</span> <span>folded</span></div><p class="state___x">Folded</p>';
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], extra: log });
+  check('never says Folded while you can still act', b !== 'Folded', b);
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], btns: ['Call Any', 'Call $20', 'Fold'], queued: true, extra: log });
+  check('never says Folded while you can queue a move', b !== 'Folded', b);
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], btns: ['Leave', 'Sit out'], extra: '<div><span>FreakSatsuma</span> <span>folded</span></div>' });
+  check('log text alone does not mean you folded', b === 'Wait', b);
   b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Folded', 'Bet'] });
   check('an opponent\'s fold is not yours', b === 'Fold' || /^Call/.test(b), b);
   b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], btns: ['Leave', 'Sit out'] });

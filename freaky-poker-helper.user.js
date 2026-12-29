@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.6
+// @version      1.0.7
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -829,8 +829,10 @@
       mySeat = mySeat.parentElement;
     }
     const stateEls = Array.prototype.filter.call(document.querySelectorAll('p[class*="state"]'), el => !(mySeat && mySeat.contains(el)));
-    res.folded = !!mySeat && Array.prototype.some.call(mySeat.querySelectorAll('*'), el =>
-      !el.children.length && /^fold(ed)?$/i.test((el.textContent || '').trim()) && !el.closest('button'));
+    // you folded: your own seat label says so, and Torn no longer offers you a move (the game log also says "folded")
+    const canAct = btns.some(el => /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
+    res.folded = !canAct && !!mySeat && Array.prototype.some.call(mySeat.querySelectorAll('p[class*="state"]'), el =>
+      /^fold(ed)?$/i.test((el.textContent || '').trim()) && el.offsetParent !== null);
     const labels = Array.prototype.map.call(stateEls, el => (el.textContent || '').trim());
     res.aggr = {
       raises: labels.filter(t => /^(raise|bet)$/i.test(t)).length,

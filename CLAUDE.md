@@ -52,6 +52,7 @@ Class names carry a hashed suffix (`___XXXX`) that changes. Match on the prefix 
 - Auto opponent range only ratchets tighter within one hand. A plain blind already looks like a big bet (10 into 15), so bet size only counts after the flop.
 - Before the flop, judge the price against one opponent. The win chance against the whole table would fold AK to a blind.
 - The broad scan runs only every 8 s. Reads in between must reuse its answer, or values blink on and off.
+- "Folded" must come from the player's own `p.state___*` label, and never while Fold / Check / Call buttons (live or queued) are on the page. 1.0.6 matched any nearby text and said "Folded" on every hand.
 - Performance: the old evaluator froze the page for 0.25-1 s per calculation (seconds on slow machines). Keep the evaluator allocation-free, keep the simulation time-sliced, never scan `body *` on every tick (the broad scan is a throttled fallback only).
 
 ## Overlay design
