@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+- Fixed the opponent count including players who are not in the hand ("Waiting BB" and "Sitting out"), which made win chances read too low.
+- After you fold, the helper says "Folded" and stops giving odds until the next hand.
+- When you have no move to make, it says "Wait" instead of asking for a call amount.
+- Before the flop, the main win chance is always the one against one opponent, so it no longer jumps after you call.
+- With Auto on, it says "Waiting for your cards" while cards are being dealt.
+- Auto now reads the table every second instead of every two.
+
 ## 1.0.5
 - New look. On a PC the overlay is a playing card with the advice in the middle and your win chance in the corners. In Torn PDA and on narrow screens it is a thin strip.
 - The advice comes first. Card boxes, opponent range, tips and hand rankings are under **More**; **Read table** and **Auto** stay visible.

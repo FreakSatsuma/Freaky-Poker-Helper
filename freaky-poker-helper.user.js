@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.5
+// @version      1.0.6
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -197,6 +197,20 @@
   // answer is already precise, remembers recent answers, and drops the job if a newer calculation starts.
   let calcToken = 0;
   const eqCache = new Map();
+  function remember(key, p) {
+    if (eqCache.size > 40) eqCache.delete(eqCache.keys().next().value);
+    eqCache.set(key, p);
+  }
+  // Win chance before the flop against a single opponent.
+  function oneOnOneChance(hole, mode) {
+    const key = hole.join('') + '||1|' + mode;
+    if (!eqCache.has(key)) {
+      const job = newEquityJob(hole, [], 1, RANGE_MIN[mode]);
+      stepEquity(job, 2000);
+      remember(key, (job.win + job.tie) / job.n);
+    }
+    return eqCache.get(key);
+  }
   function runEquity(hole, board, opps, mode, done) {
     const key = hole.join('') + '|' + board.join('') + '|' + opps + '|' + mode;
     if (eqCache.has(key)) { done(eqCache.get(key)); return; }
@@ -209,8 +223,7 @@
       do { stepEquity(job, 50); } while (job.n < MAX && performance.now() - t0 < 10);
       const p = (job.win + job.tie) / job.n;
       if (job.n >= MAX || (job.n >= 1000 && Math.sqrt(p * (1 - p) / job.n) < 0.007)) {
-        if (eqCache.size > 40) eqCache.delete(eqCache.keys().next().value);
-        eqCache.set(key, p);
+        remember(key, p);
         done(p);
         return;
       }
@@ -523,7 +536,7 @@
     <div id="tph-out" class="tph-hold"></div>
     <div id="tph-ctl">
       <button id="tph-scan" type="button">Read table</button>
-      <label class="tph-auto" title="Read the table every 2 seconds"><input id="tph-auto" type="checkbox"> Auto</label>
+      <label class="tph-auto" title="Read the table every second"><input id="tph-auto" type="checkbox"> Auto</label>
       <button id="tph-more" type="button" aria-expanded="false" aria-controls="tph-panel">More</button>
     </div>
     <div id="tph-panel" hidden>
@@ -655,14 +668,10 @@
     const made = catName(hole.concat(board));
     const need = call > 0 ? call / (pot + call) : 0;
     const fair = 1 / (opps + 1);
-    // win = the chance the advice is based on: against everyone, or one opponent when pricing a bet before the flop
+    // win = the chance the advice is based on: against everyone, or one opponent before the flop
     let sug, sv = null, win = eq, why = '';
     if (board.length === 0) {
-      if (call > 0 && opps > 1) {
-        const job = newEquityJob(hole, board, 1, RANGE_MIN[mode]);
-        stepEquity(job, 2000);
-        win = (job.win + job.tie) / job.n;
-      }
+      if (opps > 1) win = oneOnOneChance(hole, mode);
       sv = startVerdict(hole, call, need, win);
       sug = sv.sug; why = sv.note;
     } else if (call > 0) {
@@ -705,6 +714,16 @@
     $('tph-tips').innerHTML = '<div class="tph-more-info">' + (made || sv.tier + ' starting hand') + '. ' + why + '</div><div class="tph-more-info">' + vs + '</div>' +
       getTips(hole, board, made).map(x => '<div>' + x + '</div>').join('');
     keepOnScreen();
+  }
+
+  function showFolded(hole) {
+    ++calcToken; // drop any odds still being worked out
+    const out = $('tph-out');
+    out.style.opacity = '';
+    out.className = 'tph-hold';
+    out.innerHTML = '<div class="tph-hand"><span>' + hole.map(cardHtml).join(' ') + '</span></div>' +
+      '<div class="tph-v"><b>Folded</b></div><div class="tph-w">Waiting for the next hand.</div><div class="tph-s">Waiting for the next hand.</div>';
+    $('tph-tips').textContent = '';
   }
 
   $('tph-cheat').innerHTML = CHEAT.map((h, i) => '<div>' + (i + 1) + '. <b>' + h[0] + '</b>: ' + h[1] + '</div>').join('') +
@@ -810,15 +829,17 @@
       mySeat = mySeat.parentElement;
     }
     const stateEls = Array.prototype.filter.call(document.querySelectorAll('p[class*="state"]'), el => !(mySeat && mySeat.contains(el)));
+    res.folded = !!mySeat && Array.prototype.some.call(mySeat.querySelectorAll('*'), el =>
+      !el.children.length && /^fold(ed)?$/i.test((el.textContent || '').trim()) && !el.closest('button'));
     const labels = Array.prototype.map.call(stateEls, el => (el.textContent || '').trim());
     res.aggr = {
       raises: labels.filter(t => /^(raise|bet)$/i.test(t)).length,
       allins: labels.filter(t => /^all.?in$/i.test(t)).length,
       calls: labels.filter(t => /^call$/i.test(t)).length
     };
-    const foldedN = Array.prototype.filter.call(stateEls, el =>
-      /^fold(ed)?$/i.test((el.textContent || '').trim()) && el.offsetParent !== null).length;
-    if (hands.length >= 2) res.opps = Math.max(1, Math.min(8, hands.length - foldedN - 1));
+    const outN = Array.prototype.filter.call(stateEls, el => // folded, or at the table but not dealt in
+      /^(fold(ed)?|waiting.*|sitting out)$/i.test((el.textContent || '').trim()) && el.offsetParent !== null).length;
+    if (hands.length >= 2) res.opps = Math.max(1, Math.min(8, hands.length - outN - 1));
     if (res.opps === null) {
       // fallback: count player seats by class name (guess, minus you)
       const seatRe = /(^|[\s_-])(player|seat)([\s_-]|$)/i;
@@ -831,7 +852,7 @@
     }
     // whose turn: Torn's live action buttons have no "queueable" class; the greyed pre-action buttons do
     const live = btns.some(el => !isQueued(el) && /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
-    res.turn = live ? 'mine' : btns.some(isQueued) ? 'wait' : null;
+    res.turn = live ? 'mine' : btns.length ? 'wait' : null; // only Leave / Sit out showing also means no move to make
     return res;
   }
 
@@ -874,14 +895,15 @@
     turnState = tb.turn !== 'wait' && $('tph-call').value === '' ? 'nocall' : tb.turn;
     const q = v => (v === null ? '?' : v);
     setText('tph-src', 'Read: pot ' + q(tb.pot) + ', to call ' + q(tb.call) + ', opponents ' + q(tb.opps));
-    if (sp.hole.length < 2) { lastSig = ''; ++calcToken; $('tph-out').style.opacity = ''; say('Could not find your two cards. Press Read table once they are face up, or type them in under More.'); return; }
-    const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps, tb.turn].join();
+    if (sp.hole.length < 2) { lastSig = ''; ++calcToken; $('tph-out').style.opacity = ''; say($('tph-auto').checked ? 'Waiting for your cards. If they are already face up, type them in under More.'
+      : 'Could not find your two cards. Press Read table once they are face up, or type them in under More.'); return; }
+    const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps, tb.turn, tb.folded].join();
     if (sig === lastSig) return;
     lastSig = sig;
     // Verify these against the table: card positions are a best guess.
     $('tph-hole').value = sp.hole.join(' ');
     $('tph-board').value = sp.board.join(' ');
-    calculate();
+    if (tb.folded) showFolded(sp.hole); else calculate();
   }
   function readScreen(force) {
     if (!onPoker()) return;
@@ -895,13 +917,13 @@
   $('tph-go').addEventListener('click', () => { turnState = null; calculate(); });
   $('tph-scan').addEventListener('click', () => { lastSig = ''; lastRead = {}; readScreen(true); });
   let timer = null;
-  const idle = window.requestIdleCallback ? f => window.requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(f, 0);
+  const idle = window.requestIdleCallback ? f => window.requestIdleCallback(f, { timeout: 500 }) : f => setTimeout(f, 0);
   $('tph-auto').addEventListener('change', e => {
     clearInterval(timer);
     if (e.target.checked) timer = setInterval(() => {
       // skip while the tab is in the background, off the poker page, or the overlay is collapsed
       if (document.hidden || !onPoker() || box.classList.contains('tph-min')) return;
       idle(() => readScreen());
-    }, 2000);
+    }, 1000);
   });
 })();

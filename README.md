@@ -30,7 +30,7 @@ A **display-only** helper for Texas Hold'em in [Torn](https://www.torn.com). It 
 | Control | What it does |
 | --- | --- |
 | **Read table** | Reads cards, pot, to-call and opponents from the page once. |
-| **Auto** | Re-reads every 2 seconds and updates when something changes. |
+| **Auto** | Re-reads every second and updates when something changes. |
 | **More** | Opens the card boxes, opponent range, tips and hand rankings. |
 | **Calculate** | Recalculates from whatever is in the boxes (type cards like `Ah Kd`, board like `2c 7d Ts`). |
 | **Opponents' cards** | Choose how strong you assume opponents are, or leave on Auto. |
@@ -59,7 +59,7 @@ The script is **passive**: it only reads elements already on the page you are vi
 
 - Torn can change its page markup at any time, which can break auto-reading until the script is updated. Manual entry always works.
 - At showdown, when opponents' cards turn face-up, double-check your cards on the overlay.
-- Players who sit out mid-hand may still be counted as opponents.
+- Opponents are counted from the labels Torn shows at each seat. Players marked as waiting or sitting out are left out.
 
 ## Troubleshooting
 

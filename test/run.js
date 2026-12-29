@@ -94,6 +94,30 @@ async function pageTests() {
   await read({ ...FLOP, hole: ['Qh', 'Qd'] });
   check('a new hand reads the opponent count again', $('tph-opps').value === '1', $('tph-opps').value);
 
+  // Seen in recordings of real games
+  await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Dealer', 'Bet', 'Call', 'Waiting BB', 'Sitting out', 'Folded'] });
+  check('only players in the hand are counted', $('tph-opps').value === '3', $('tph-opps').value);
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], me: 'Folded', btns: ['Leave', 'Sit out', 'Show cards'] });
+  check('says Folded, without odds, after you fold', b === 'Folded' && !/%/.test($('tph-out').textContent), $('tph-out').textContent);
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Folded', 'Bet'] });
+  check('an opponent\'s fold is not yours', b === 'Fold' || /^Call/.test(b), b);
+  b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], btns: ['Leave', 'Sit out'] });
+  check('Leave / Sit out does not ask for a call amount', b === 'Wait', b);
+  const big = () => document.querySelector('#tph-out .tph-ix').textContent;
+  await read({ pot: 15, hole: ['Qh', '9h'], opps: ['Dealer', 'Small Blind', 'Big Blind'], btns: LIVE(10) });
+  const before = big();
+  await read({ pot: 25, hole: ['Qh', '9h'], opps: ['', 'Small Blind', 'Big Blind'], me: 'Call', btns: ['Call Any / Check', 'Check', 'Check / Fold'], queued: true });
+  check('the win number does not jump after you call', big() === before, before + ' to ' + big());
+  await read({ ...FLOP, hole: [] });
+  check('asks to press Read table when Auto is off', /Press Read table/.test($('tph-out').textContent), $('tph-out').textContent);
+  $('tph-auto').click();
+  await read({ ...FLOP, hole: [] });
+  check('waits for the cards when Auto is on', /^Waiting for your cards/.test($('tph-out').textContent), $('tph-out').textContent);
+  draw({ ...FLOP, hole: ['Ks', 'Qs'] });
+  await wait(1700);
+  check('Auto picks up a change within about a second', $('tph-hole').value === 'Ks Qs', $('tph-hole').value);
+  $('tph-auto').click();
+
   // Opponent range and starting-hand advice
   b = await read({ pot: 15, hole: ['As', 'Kc'], opps: ['', '', ''], btns: LIVE(10) });
   check('a plain blind is not a big bet', /typical/.test(label()), label());
