@@ -1,6 +1,6 @@
 # Freaky Poker Helper
 
-A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas Hold'em on Torn (https://www.torn.com/page.php?sid=holdem). It reads the table the user already has open and shows win chance, pot odds, a starting-hand rating, a bet-size tip and beginner tips in a casino-styled, draggable overlay.
+A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas Hold'em on Torn (https://www.torn.com/page.php?sid=holdem). It reads the table the user already has open and shows win chance, pot odds, a starting-hand rating, a bet-size tip and beginner tips in a draggable overlay.
 
 - Owner / author: FreakSatsuma. Licence: MIT.
 - Repo: https://github.com/FreakSatsuma/freaky-poker-helper (GitHub redirects to the capitalised `Freaky-Poker-Helper`).
@@ -30,7 +30,7 @@ A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas
 
 ## How the script is laid out (in file order)
 
-Card helpers and parsing; the hand evaluator (cards are ids 0..51, `evalIds`, same score encoding as before: category then five base-15 tiebreak digits); opponent ranges and the Monte Carlo job (`newEquityJob`, `stepEquity`, `runEquity`: about 10 ms time slices, early stop when precise, result cache, stale jobs cancelled); Chen-formula starting hand rating (`chen`, `startVerdict`); bet-size tip mapped to Torn's Min / 3BB / 1/2 / Pot / Max buttons; beginner tips; the overlay UI and CSS (casino theme), drag-to-move, `calculate` / `showResult`; table reading (`detectCards`, `splitCards`, `detectTable`, `readScreen`); the 2 s auto-read timer.
+Card helpers and parsing; the hand evaluator (cards are ids 0..51, `evalIds`, same score encoding as before: category then five base-15 tiebreak digits); opponent ranges and the Monte Carlo job (`newEquityJob`, `stepEquity`, `runEquity`: about 10 ms time slices, early stop when precise, result cache, stale jobs cancelled); Chen-formula starting hand rating (`chen`, `startVerdict`); bet-size tip mapped to Torn's Min / 3BB / 1/2 / Pot / Max buttons; beginner tips; the overlay UI and CSS, `setLayout`, drag-to-move, `say` (plain messages), `calculate` / `showResult`; table reading (`detectCards`, `splitCards`, `detectTable`, `readScreen`); the 2 s auto-read timer.
 
 ## What Torn's markup looks like (observed Oct 2026 from real debug reports)
 
@@ -46,11 +46,17 @@ Class names carry a hashed suffix (`___XXXX`) that changes. Match on the prefix 
 
 ## Lessons already paid for
 
-- When it is not the user's turn the "to call" amount is unreliable (it drops to 0 after the user calls). Turn state is detected from live vs queued buttons and the verdict becomes "Waiting for your turn". Do not reintroduce advice that flips right after the user acts.
+- When it is not the user's turn the "to call" amount is unreliable (it drops to 0 after the user calls). Turn state is detected from live vs queued buttons and the verdict becomes "Wait". Do not reintroduce advice that flips right after the user acts.
 - Auto opponent range only ratchets tighter within one hand. A plain blind already looks like a big bet (10 into 15), so bet size only counts after the flop.
 - Before the flop, judge the price against one opponent. The win chance against the whole table would fold AK to a blind.
 - The broad scan runs only every 8 s. Reads in between must reuse its answer, or values blink on and off.
 - Performance: the old evaluator froze the page for 0.25-1 s per calculation (seconds on slow machines). Keep the evaluator allocation-free, keep the simulation time-sliced, never scan `body *` on every tick (the broad scan is a throttled fallback only).
+
+## Overlay design
+
+- One set of elements, two layouts chosen in `setLayout`: a playing card by default, and a strip (`tph-strip`) when Torn PDA's `flutter_inappwebview` is on the page or the window is 600 px wide or less. Check both after any UI change, with every message state.
+- The advice comes first and is the largest thing. Red means fold and nothing else, apart from red suits. No gradients, glows, pill badges or decorative suits.
+- Plain words for beginners: no "+EV", no "Opps". Say each thing once.
 
 ## Testing
 

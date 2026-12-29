@@ -1,8 +1,8 @@
 # ♠ Freaky Poker Helper ♦
 
-A casino-styled, **display-only** helper for Texas Hold'em in [Torn](https://www.torn.com). It reads the table you already have open and shows your win chance, pot odds, a starting-hand rating, a bet-size tip and plain-English advice for beginners.
+A **display-only** helper for Texas Hold'em in [Torn](https://www.torn.com). It reads the table you already have open and shows your win chance, pot odds, a starting-hand rating, a bet-size tip and plain-English advice for beginners.
 
-![Freaky Poker Helper overlay](screenshot.png)
+![The playing card shown on a PC and the strip shown in Torn PDA](screenshot.png)
 
 > Unofficial fan-made tool. Not affiliated with or endorsed by Torn.
 
@@ -14,13 +14,14 @@ A casino-styled, **display-only** helper for Texas Hold'em in [Torn](https://www
 - **Bet-size tip** matched to Torn's own buttons (Min, 3BB, 1/2, Pot, Max).
 - **Opponent range:** Auto, Any hand, Typical (top half) or Tight (top quarter). Auto tightens up when the table shows raises or big bets.
 - **Beginner tips:** what you hold, flush and straight draws with rough odds, dangerous boards, and a hand-rankings cheat sheet.
+- **Two layouts:** a playing card on a PC, and a thin strip in Torn PDA and on narrow screens.
 - **Drag to move** the overlay anywhere; it remembers where you put it. Works with mouse and touch.
 
 ## Install
 
 1. Install a userscript manager: [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) (desktop), or the **Torn PDA** app (mobile).
 2. Install the script from [Greasy Fork](https://greasyfork.org/) or open `freaky-poker-helper.user.js` here and click *Raw*.
-3. Open Torn's Hold'em table. The overlay appears in the bottom-right corner.
+3. Open Torn's Hold'em table. The overlay appears in the bottom-right corner, or along the bottom on a phone.
 
 **Torn PDA:** Settings → Userscripts → add new script, then paste the contents of `freaky-poker-helper.user.js`.
 
@@ -29,11 +30,13 @@ A casino-styled, **display-only** helper for Texas Hold'em in [Torn](https://www
 | Control | What it does |
 | --- | --- |
 | **Read table** | Reads cards, pot, to-call and opponents from the page once. |
-| **Auto-read table (2s)** | Re-reads every 2 seconds and updates when something changes. |
-| **Deal odds** | Recalculates from whatever is in the boxes (type cards like `Ah Kd`, board like `2c 7d Ts`). |
-| **Opponents' hands** | Choose how strong you assume opponents are, or leave on Auto. |
+| **Auto** | Re-reads every 2 seconds and updates when something changes. |
+| **More** | Opens the card boxes, opponent range, tips and hand rankings. |
+| **Calculate** | Recalculates from whatever is in the boxes (type cards like `Ah Kd`, board like `2c 7d Ts`). |
+| **Opponents' cards** | Choose how strong you assume opponents are, or leave on Auto. |
 | **Hand rankings** | Shows the poker hand order, best to worst. |
-| **Header bar** | Drag to move. Click to collapse or expand. |
+| **–** / **+** | Folds or opens the overlay. |
+| **The card or strip** | Drag it to move the overlay. |
 
 If the table can't be read (for example while your cards are face-down), type them in; everything else still works.
 
@@ -55,13 +58,13 @@ The script is **passive**: it only reads elements already on the page you are vi
 ## Known limits
 
 - Torn can change its page markup at any time, which can break auto-reading until the script is updated. Manual entry always works.
-- At showdown, when opponents' cards turn face-up, double-check the cards in the *Hole cards* box.
+- At showdown, when opponents' cards turn face-up, double-check your cards on the overlay.
 - Players who sit out mid-hand may still be counted as opponents.
 
 ## Troubleshooting
 
-- *"Could not find your two cards":* your cards may still be face-down. Wait a second and press **Read table**, or turn on auto-read.
-- *Opponent count looks off:* overtype the **Opps** box and press **Deal odds**. Auto-read keeps your number until the table's own count changes or a new hand starts.
+- *"Could not find your two cards":* your cards may still be face-down. Wait a second and press **Read table**, or turn on **Auto**.
+- *Opponent count looks off:* open **More**, overtype **Opponents** and press **Calculate**. Auto-read keeps your number until the table's own count changes or a new hand starts.
 - Still stuck? Open an issue on the project page with what you saw.
 
 ## License

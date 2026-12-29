@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.4
+// @version      1.0.5
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -325,28 +325,27 @@
   // before the flop; the win chance against the whole table would fold even AK to a normal blind.
   function startVerdict(hole, call, need, oneOnOne) {
     const score = chen(hole);
-    let tier, cls, note, sug;
-    if (score >= 10) { tier = 'Premium'; cls = 'tph-good'; note = 'Top-tier hand. Worth raising and putting chips in.'; }
-    else if (score >= 7) { tier = 'Strong'; cls = 'tph-good'; note = 'Worth betting or raising, unless someone re-raises big.'; }
-    else if (score >= 5) { tier = 'Playable'; cls = 'tph-mid'; note = 'OK to call a small bet. Do not pay a lot to see the flop.'; }
-    else if (score >= 3) { tier = 'Marginal'; cls = 'tph-mid'; note = 'Usually not worth betting on. Only play it when it is free or very cheap.'; }
-    else { tier = 'Weak'; cls = 'tph-bad'; note = 'Not worth betting on. Fold and wait for a better hand.'; }
+    let tier, note, sug;
+    if (score >= 10) { tier = 'Premium'; note = 'Top-tier hand. Worth raising and putting chips in.'; }
+    else if (score >= 7) { tier = 'Strong'; note = 'Worth betting or raising, unless someone re-raises big.'; }
+    else if (score >= 5) { tier = 'Playable'; note = 'OK to call a small bet. Do not pay a lot to see the flop.'; }
+    else if (score >= 3) { tier = 'Marginal'; note = 'Only play it when it is free or very cheap.'; }
+    else { tier = 'Weak'; note = 'Wait for a better hand.'; }
     if (call > 0) {
       if (score < 3) sug = 'Fold';
       else if (oneOnOne <= need || (score < 7 && need > 0.25)) {
-        sug = 'Fold (too pricey)'; cls = 'tph-bad';
-        if (score >= 7) note = 'Good cards, but this bet costs more than your win chance is worth.';
-      } else sug = score >= 7 ? 'Call / raise' : 'Call (cheap)';
+        sug = 'Fold';
+        note = score >= 7 ? 'Good cards, but the price is too high.' : 'The price is too high for this hand.';
+      } else sug = score >= 7 ? 'Call or raise' : 'Call';
     } else {
-      if (score >= 7) sug = 'Bet / raise';
-      else if (score >= 5) sug = 'Check / small bet';
-      else sug = 'Check / fold';
+      if (score >= 7) sug = 'Bet or raise';
+      else if (score >= 5) sug = 'Check or bet small';
+      else sug = 'Check';
     }
-    return { score: score, tier: tier, cls: cls, note: note, sug: sug };
+    return { score: score, tier: tier, note: note, sug: sug };
   }
 
   // ---------- Bet size tip (maps to Torn's Min / 3BB / 1/2 / Pot / Max buttons; display only) ----------
-  const BTN_NAMES = { '3BB': 'about 3 big blinds', '1/2': 'about half the pot', 'Pot': 'about the pot', 'Min': 'the minimum' };
   function betSizeTip(hole, board, opps, eq, call, sv) {
     const word = (call > 0 || board.length === 0) ? 'raise' : 'bet'; // before the flop the blinds are already a bet
     if (board.length === 0) {
@@ -441,54 +440,71 @@
   }
 
   // ---------- UI ----------
+  // One set of elements, two layouts: a playing card (default) and a thin strip (class tph-strip) for phones.
   const CSS = `
-#tph-box{position:fixed;contain:layout style;right:10px;bottom:10px;z-index:99999;width:252px;font:12px/1.4 Georgia,"Times New Roman",serif;color:#f3ead2;border-radius:16px;border:3px solid #c9a227;background:radial-gradient(ellipse at 50% 30%,#13804f 0%,#0b5d3b 55%,#06361f 100%);box-shadow:0 0 0 4px #3a2212,0 8px 22px rgba(0,0,0,.75),inset 0 0 26px rgba(0,0,0,.55)}
+#tph-box{position:fixed;contain:layout style;right:10px;bottom:10px;z-index:99999;width:252px;max-height:calc(100vh - 20px);overflow-y:auto;font:13px/1.4 Arial,Helvetica,sans-serif;color:#eee;text-align:left}
 #tph-box,#tph-box *{box-sizing:border-box}
-#tph-head{display:flex;justify-content:space-between;align-items:center;padding:7px 12px;cursor:pointer;border-bottom:1px solid rgba(201,162,39,.5);letter-spacing:1px;font-weight:bold;font-size:12px;color:#f5d76e;text-shadow:0 1px 2px #000}
-#tph-head .tph-s{color:#fff}
-#tph-head .tph-r{color:#e0453a}
-#tph-body{padding:9px 11px 11px;max-height:80vh;overflow-y:auto}
-#tph-box label{display:block;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#e7d9a8;margin-bottom:5px}
-#tph-box input,#tph-box select{width:100%;margin-top:2px;padding:4px 6px;background:#fbf6e6;color:#1c1c1c;border:1px solid #c9a227;border-radius:5px;font:13px Georgia,serif;box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
+#tph-box [hidden]{display:none}
+#tph-box button{font:bold 13px Arial,Helvetica,sans-serif;padding:7px 9px;background:#444;color:#fff;border:1px solid #888;border-radius:4px;white-space:nowrap;cursor:pointer}
+#tph-box button:hover{background:#555}
+#tph-box :focus-visible{outline:2px solid #4a90e2;outline-offset:1px}
+#tph-title,#tph-out,#tph-out *{touch-action:none;user-select:none;-webkit-user-select:none;cursor:move}
+#tph-title{display:none;padding:10px 12px;font-weight:bold;background:#222}
+#tph-box #tph-tog{position:absolute;z-index:1;top:10px;right:10px;width:30px;height:30px;padding:0;background:none;border:0;color:#5a5a5a;font-size:20px;line-height:1}
+#tph-out{position:relative;min-height:353px;padding:62px 24px;display:flex;flex-direction:column;justify-content:center;background:#fff;color:#111;border:1px solid #999;border-radius:12px;font-family:Georgia,"Times New Roman",serif}
+#tph-out .tph-c{font-style:normal}
+#tph-out .tph-r{color:#b3261e}
+.tph-ix{position:absolute;font-size:24px;line-height:1;font-weight:bold;text-align:center}
+.tph-ix small{display:block;margin-top:2px;font-size:13px;font-weight:normal}
+.tph-tl{top:14px;left:14px}
+.tph-br{bottom:14px;right:14px;transform:rotate(180deg)}
+.tph-hand{font-size:20px;line-height:1.35}
+.tph-hand span{display:block;white-space:nowrap}
+.tph-made{font-size:14px;color:#444}
+.tph-v{margin-top:10px}
+.tph-v b{display:block;font-size:31px;line-height:1.05}
+.tph-v small,.tph-w{display:none}
+.tph-s{margin-top:8px;font-size:14px}
+.tph-vs{margin-top:8px;font-size:12px;color:#555}
+.tph-fold .tph-ix,.tph-fold .tph-v{color:#b3261e}
+.tph-hold .tph-ix,.tph-hold .tph-v{color:#5a5a5a}
+#tph-ctl{display:flex;align-items:center;gap:8px;margin-top:4px;padding:7px 8px;background:#222;border-radius:6px}
+#tph-box label.tph-auto{flex:1;display:flex;align-items:center;gap:5px;margin:0;cursor:pointer}
+#tph-panel{margin-top:4px;padding:10px;background:#222;border-radius:6px}
+#tph-panel label{display:block;margin-bottom:7px;font-size:12px;color:#ddd}
+#tph-panel input,#tph-panel select{display:block;width:100%;height:30px;margin:2px 0 0;padding:4px 6px;font:14px Arial,Helvetica,sans-serif;background:#fff;color:#111;border:1px solid #888;border-radius:3px}
 .tph-row{display:flex;gap:6px}
 .tph-row label{flex:1;min-width:0}
-.tph-btns{display:flex;gap:7px;margin:4px 0 6px}
-.tph-btn{flex:1;padding:6px 4px;border-radius:16px;border:1px solid #7a5d0a;cursor:pointer;font:bold 11px Georgia,serif;letter-spacing:1px;text-transform:uppercase;color:#2b1d00;background:linear-gradient(#f9e28a,#d9ab2b 55%,#b38612);box-shadow:0 2px 0 #6b4f06,0 3px 5px rgba(0,0,0,.5)}
-.tph-btn:hover{filter:brightness(1.1)}
-.tph-btn:active{transform:translateY(1px);box-shadow:0 1px 0 #6b4f06}
-.tph-btn.tph-dark{background:linear-gradient(#3b3b3b,#1b1b1b);color:#f5d76e;border-color:#c9a227;width:100%;margin-top:7px}
-#tph-box label.tph-auto{display:flex;align-items:center;gap:5px;text-transform:none;letter-spacing:0;font-size:11px;margin:2px 0 6px;cursor:pointer}
-#tph-box label.tph-auto input{width:auto;margin:0}
-.tph-panel{margin-top:7px;padding:8px;background:rgba(0,0,0,.38);border:1px solid rgba(201,162,39,.45);border-radius:9px}
-.tph-panel:empty{display:none}
-.tph-cards{display:flex;align-items:center;justify-content:center;gap:4px;margin-bottom:6px;flex-wrap:wrap}
-.tph-gap{width:10px}
-.tph-card{width:28px;height:40px;background:linear-gradient(#fff,#efe9d8);border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;font:bold 13px/1.1 Georgia,serif;color:#111;box-shadow:0 2px 4px rgba(0,0,0,.6)}
-.tph-card.tph-red{color:#c4221a}
-.tph-card i{font-style:normal;font-size:15px}
-.tph-made{text-align:center;color:#f5d76e;font-weight:bold;letter-spacing:1px;margin-bottom:4px}
-.tph-eqnum{text-align:center;font-size:24px;font-weight:bold;color:#fff3b0;text-shadow:0 2px 3px #000}
-.tph-eqlbl{text-align:center;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:#cfc39a}
-.tph-bar{height:8px;border-radius:4px;background:rgba(0,0,0,.6);margin:5px 0;overflow:hidden;border:1px solid rgba(201,162,39,.4)}
-.tph-bar b{display:block;height:100%}
-.tph-odds{text-align:center;font-size:11px;color:#d8cca0}
-.tph-badge{display:block;text-align:center;margin-top:6px;padding:5px 6px;border-radius:14px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:11px;border:1px solid}
-.tph-good{background:#1c7a3d;color:#eaffee;border-color:#7be39b}
-.tph-mid{background:#8a6a12;color:#fff3c8;border-color:#f5d76e}
-.tph-bad{background:#8e1d17;color:#ffe9e7;border-color:#ff9a92}
-.tph-size{margin-top:6px;text-align:center;font-size:11px;color:#f3ead2}
-.tph-size b{color:#f5d76e}
-.tph-size span{display:block;margin-top:2px;font-size:10px;color:#cfc39a}
-.tph-start{text-align:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed rgba(201,162,39,.4)}
-.tph-chip{display:inline-block;padding:2px 9px;border-radius:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;font-size:10px;border:1px solid}
-.tph-startnote{margin-top:4px;font-size:11px;color:#e9dfbd}
-.tph-wait{background:#3a3a3a;color:#ddd;border-color:#8a8a8a}
-.tph-waitnote{margin-top:4px;text-align:center;font-size:10px;color:#cfc39a}
-.tph-note{margin-top:5px;font-size:10px;color:#b8ae88;text-align:center;font-style:italic}
-.tph-tipsbox b{color:#f5d76e;letter-spacing:1px}
-.tph-tipsbox div{margin-top:4px;padding-left:12px;text-indent:-12px}
-.tph-cheat div{padding:1px 0}
-.tph-cheat b{color:#f5d76e}
+#tph-src{margin:7px 0;font-size:12px;color:#bbb}
+#tph-tips div{margin-top:6px}
+#tph-panel details{margin-top:10px}
+#tph-panel summary{cursor:pointer}
+.tph-more-info{display:none}
+.tph-strip .tph-more-info{display:block}
+#tph-box.tph-strip:not(.tph-min){width:calc(100vw - 8px);max-width:640px;right:4px;display:grid;grid-template-columns:132px 1fr 44px;background:#111;border:1px solid #666}
+.tph-strip #tph-out{display:contents}
+.tph-strip .tph-ix,.tph-strip .tph-made,.tph-strip .tph-s,.tph-strip .tph-vs{display:none}
+.tph-strip .tph-v{grid-area:1/1;margin:0;padding:6px 10px;display:flex;flex-direction:column;justify-content:center;background:#fff;color:#111}
+.tph-strip .tph-v b{font:bold 16px/1.15 Arial,Helvetica,sans-serif}
+.tph-strip .tph-v small{display:block;font:12px/1.3 Arial,Helvetica,sans-serif}
+.tph-strip .tph-fold .tph-v{background:#b92c22;color:#fff}
+.tph-strip .tph-hold .tph-v{background:#444;color:#fff}
+.tph-strip .tph-w{display:block;grid-area:1/2;padding:8px 10px;font-family:Arial,Helvetica,sans-serif;color:#fff}
+.tph-bar{position:relative;height:7px;margin-top:7px;background:#555}
+.tph-bar i{position:absolute;top:0;bottom:0;left:0;background:#fff}
+.tph-bar u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#ffb000}
+.tph-strip .tph-hand{grid-area:2/1;align-self:center;padding:2px 10px;font:14px/1.3 Arial,Helvetica,sans-serif;color:#fff}
+#tph-box.tph-strip .tph-hand .tph-r{color:#ff9a90}
+.tph-strip .tph-msg{grid-area:1/1/2/3;padding:8px 10px;font:13px/1.35 Arial,Helvetica,sans-serif;color:#fff}
+.tph-strip #tph-ctl{grid-area:2/2/3/4;margin:0;padding:4px;gap:6px;background:none;justify-content:flex-end}
+.tph-strip #tph-ctl button{min-height:40px}
+.tph-strip #tph-ctl label.tph-auto{flex:none;min-height:40px;padding:0 4px}
+.tph-strip #tph-panel{grid-column:1/-1;margin:0;border-top:1px solid #666;border-radius:0}
+#tph-box.tph-strip #tph-tog{position:static;grid-area:1/3;width:44px;height:100%;min-height:40px;color:#fff}
+#tph-box.tph-min{width:auto}
+#tph-box.tph-min>*{display:none}
+#tph-box.tph-min>#tph-title{display:block;padding-right:52px;border-radius:6px}
+#tph-box.tph-min>#tph-tog{display:block;position:absolute;top:0;right:0;width:44px;height:100%;min-height:0;color:#fff}
 `;
   const st = document.createElement('style');
   st.textContent = CSS;
@@ -496,33 +512,33 @@
 
   const SYM = { h: '\u2665', d: '\u2666', s: '\u2660', c: '\u2663' };
   function cardHtml(c) {
-    const red = c[1] === 'h' || c[1] === 'd';
-    return '<span class="tph-card' + (red ? ' tph-red' : '') + '">' + (c[0] === 'T' ? '10' : c[0]) + '<i>' + SYM[c[1]] + '</i></span>';
+    return '<i class="tph-c' + (c[1] === 'h' || c[1] === 'd' ? ' tph-r' : '') + '">' + (c[0] === 'T' ? '10' : c[0]) + SYM[c[1]] + '</i>';
   }
 
   const box = document.createElement('div');
   box.id = 'tph-box';
   box.innerHTML = `
-    <div id="tph-head"><span><span class="tph-s">\u2660</span> FREAKY POKER HELPER <span class="tph-r">\u2666</span></span><span id="tph-tog">\u2013</span></div>
-    <div id="tph-body">
-      <label>Your hole cards<input id="tph-hole" type="text" placeholder="Ah Kd"></label>
+    <div id="tph-title">Freaky Poker Helper</div>
+    <button id="tph-tog" type="button" aria-label="Fold helper" aria-expanded="true">\u2013</button>
+    <div id="tph-out" class="tph-hold"></div>
+    <div id="tph-ctl">
+      <button id="tph-scan" type="button">Read table</button>
+      <label class="tph-auto" title="Read the table every 2 seconds"><input id="tph-auto" type="checkbox"> Auto</label>
+      <button id="tph-more" type="button" aria-expanded="false" aria-controls="tph-panel">More</button>
+    </div>
+    <div id="tph-panel" hidden>
+      <label>Your cards<input id="tph-hole" type="text" placeholder="Ah Kd"></label>
       <label>Board<input id="tph-board" type="text" placeholder="2c 7d Ts"></label>
       <div class="tph-row">
-        <label>Opps<input id="tph-opps" type="number" min="1" max="8" value="1"></label>
+        <label>Opponents<input id="tph-opps" type="number" min="1" max="8" value="1"></label>
         <label>Pot<input id="tph-pot" type="number" min="0"></label>
         <label>To call<input id="tph-call" type="number" min="0"></label>
       </div>
-      <label>Opponents' hands<select id="tph-range"><option value="auto">Auto (reads the table)</option><option value="random">Any hand</option><option value="typical">Typical (top half)</option><option value="tight">Tight (top quarter)</option></select></label>
-      <div class="tph-btns">
-        <button id="tph-go" class="tph-btn">Deal odds</button>
-        <button id="tph-scan" class="tph-btn">Read table</button>
-      </div>
-      <label class="tph-auto"><input id="tph-auto" type="checkbox"> Auto-read table (2s)</label>
-      <div id="tph-src" class="tph-note"></div>
-      <div id="tph-out" class="tph-panel"></div>
-      <div id="tph-tips" class="tph-panel tph-tipsbox"></div>
-      <button id="tph-cheat-btn" class="tph-btn tph-dark">\u2660 Hand rankings</button>
-      <div id="tph-cheat" class="tph-panel tph-cheat" style="display:none"></div>
+      <label>Opponents' cards<select id="tph-range"><option value="auto">Auto (reads the table)</option><option value="random">Any hand</option><option value="typical">Typical (top half)</option><option value="tight">Tight (top quarter)</option></select></label>
+      <button id="tph-go" type="button">Calculate</button>
+      <div id="tph-src"></div>
+      <div id="tph-tips"></div>
+      <details><summary>Hand rankings</summary><div id="tph-cheat"></div></details>
     </div>`;
   document.body.appendChild(box);
 
@@ -534,17 +550,15 @@
   setInterval(syncVisibility, 1000);
   const $ = id => document.getElementById(id);
 
+  // Torn PDA (its app adds flutter_inappwebview to the page) and narrow screens get the strip.
+  function setLayout() { box.classList.toggle('tph-strip', !!window.flutter_inappwebview || window.innerWidth <= 600); }
+  setLayout();
+
   // ---------- Drag to move (mouse + touch), position remembered ----------
-  let dragMoved = false;
   (function () {
-    const head = $('tph-head');
-    head.style.touchAction = 'none';
-    head.style.cursor = 'move';
     function place(x, y) {
-      x = Math.max(0, Math.min(window.innerWidth - box.offsetWidth, x));
-      y = Math.max(0, Math.min(window.innerHeight - 40, y)); // keep the header reachable
-      box.style.left = x + 'px';
-      box.style.top = y + 'px';
+      box.style.left = Math.max(0, Math.min(window.innerWidth - box.offsetWidth, x)) + 'px';
+      box.style.top = Math.max(0, Math.min(window.innerHeight - box.offsetHeight, y)) + 'px';
       box.style.right = 'auto';
       box.style.bottom = 'auto';
     }
@@ -552,45 +566,66 @@
       const saved = JSON.parse(localStorage.getItem('tph-pos') || 'null');
       if (saved && typeof saved.x === 'number') place(saved.x, saved.y);
     } catch (e) {}
-    let sx = 0, sy = 0, ox = 0, oy = 0, down = false;
-    head.addEventListener('pointerdown', e => {
+    let sx = 0, sy = 0, ox = 0, oy = 0, down = false, moved = false;
+    function start(e) {
       down = true;
-      dragMoved = false;
+      moved = false;
       const r = box.getBoundingClientRect();
       sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
-      try { head.setPointerCapture(e.pointerId); } catch (err) {}
-    });
-    head.addEventListener('pointermove', e => {
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    function move(e) {
       if (!down) return;
       const dx = e.clientX - sx, dy = e.clientY - sy;
-      if (!dragMoved && Math.abs(dx) + Math.abs(dy) < 5) return;
-      dragMoved = true;
+      if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+      moved = true;
       place(ox + dx, oy + dy);
-    });
+    }
     function end() {
-      if (!down) return;
-      down = false;
-      if (dragMoved) {
+      if (down && moved) {
         const r = box.getBoundingClientRect();
         try { localStorage.setItem('tph-pos', JSON.stringify({ x: r.left, y: r.top })); } catch (e) {}
       }
+      down = false;
     }
-    head.addEventListener('pointerup', end);
-    head.addEventListener('pointercancel', end);
+    [$('tph-title'), $('tph-out')].forEach(el => {
+      el.addEventListener('pointerdown', start);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    });
     keepOnScreen = () => {
+      setLayout();
       if (box.style.left && box.offsetWidth) { const r = box.getBoundingClientRect(); place(r.left, r.top); } // no size = hidden
     };
     window.addEventListener('resize', keepOnScreen);
   })();
 
-  $('tph-head').addEventListener('click', () => {
-    if (dragMoved) { dragMoved = false; return; }
-    const b = $('tph-body');
-    const hide = b.style.display !== 'none';
-    b.style.display = hide ? 'none' : 'block';
-    $('tph-tog').textContent = hide ? '+' : '\u2013';
-    if (!hide && $('tph-auto').checked) readScreen(); // refresh right away when reopened
+  $('tph-tog').addEventListener('click', () => {
+    const min = box.classList.toggle('tph-min');
+    $('tph-tog').textContent = min ? '+' : '\u2013';
+    $('tph-tog').setAttribute('aria-expanded', String(!min));
+    $('tph-tog').setAttribute('aria-label', min ? 'Open helper' : 'Fold helper');
+    keepOnScreen();
+    if (!min && $('tph-auto').checked) readScreen(); // refresh right away when reopened
   });
+  $('tph-more').addEventListener('click', () => {
+    const p = $('tph-panel');
+    p.hidden = !p.hidden;
+    $('tph-more').textContent = p.hidden ? 'More' : 'Less';
+    $('tph-more').setAttribute('aria-expanded', String(!p.hidden));
+    keepOnScreen();
+  });
+
+  // Show a plain message where the advice normally is.
+  function say(text) {
+    const out = $('tph-out');
+    out.className = 'tph-hold';
+    if (out.textContent === text) return;
+    out.innerHTML = '<div class="tph-msg"></div>';
+    out.firstChild.textContent = text;
+  }
+  say('Press Read table, or type your cards under More.');
 
   function calculate() {
     ++calcToken; // cancels any calculation still running
@@ -599,9 +634,9 @@
     const hole = parseList($('tph-hole').value, [], bad);
     const board = parseList($('tph-board').value, hole, bad);
     const out = $('tph-out');
-    if (bad.length) { out.textContent = 'Could not read: ' + bad.join(', ') + '. Type cards like Ah Kd.'; return; }
-    if (hole.length !== 2) { out.textContent = 'Enter exactly 2 hole cards (e.g. Ah Kd).'; return; }
-    if ([0, 3, 4, 5].indexOf(board.length) < 0) { out.textContent = 'Board must be 0, 3, 4 or 5 cards.'; return; }
+    if (bad.length) { say('Could not read: ' + bad.join(', ') + '. Type cards like Ah Kd.'); return; }
+    if (hole.length !== 2) { say('Enter exactly 2 cards of your own, like Ah Kd.'); return; }
+    if ([0, 3, 4, 5].indexOf(board.length) < 0) { say('Board must be 0, 3, 4 or 5 cards.'); return; }
     const opps = Math.max(1, Math.min(8, parseInt($('tph-opps').value) || 1));
     const pot = parseFloat($('tph-pot').value) || 0;
     const call = parseFloat($('tph-call').value) || 0;
@@ -611,72 +646,69 @@
     const turn = turnState;
     runEquity(hole, board, opps, mode, eq => {
       out.style.opacity = '';
-      showResult(hole, board, opps, pot, call, sel, mode, turn, eq);
+      showResult(hole, board, opps, pot, call, mode, turn, eq);
     });
   }
 
-  function showResult(hole, board, opps, pot, call, sel, mode, turn, eq) {
+  function showResult(hole, board, opps, pot, call, mode, turn, eq) {
     const out = $('tph-out');
     const made = catName(hole.concat(board));
     const need = call > 0 ? call / (pot + call) : 0;
     const fair = 1 / (opps + 1);
-    let sug, cls, odds = '';
-    if (call > 0) {
-      odds = 'Pot odds need ' + (need * 100).toFixed(1) + '%';
-      if (eq > need) { sug = eq > fair * 1.4 ? 'Call / raise (+EV)' : 'Call (+EV)'; cls = 'tph-good'; }
-      else { sug = 'Fold (\u2212EV)'; cls = 'tph-bad'; }
-    } else {
-      if (eq > fair * 1.4) { sug = 'Bet / raise'; cls = 'tph-good'; }
-      else if (eq > fair) { sug = 'Check / small bet'; cls = 'tph-mid'; }
-      else { sug = 'Check / fold'; cls = 'tph-bad'; }
-    }
-    let startHtml = '';
-    let sv = null;
+    // win = the chance the advice is based on: against everyone, or one opponent when pricing a bet before the flop
+    let sug, sv = null, win = eq, why = '';
     if (board.length === 0) {
-      let oneOnOne = 1;
-      if (call > 0) {
+      if (call > 0 && opps > 1) {
         const job = newEquityJob(hole, board, 1, RANGE_MIN[mode]);
         stepEquity(job, 2000);
-        oneOnOne = (job.win + job.tie) / job.n;
-        if (opps > 1) odds += ' (you have ' + (oneOnOne * 100).toFixed(0) + '% against one opponent)';
+        win = (job.win + job.tie) / job.n;
       }
-      sv = startVerdict(hole, call, need, oneOnOne);
-      sug = sv.sug; cls = sv.cls;
-      startHtml = '<div class="tph-start"><span class="tph-chip ' + sv.cls + '">' + sv.tier + '</span> <span>Starting hand \u00b7 score ' + sv.score + '</span><div class="tph-startnote">' + sv.note + '</div></div>';
+      sv = startVerdict(hole, call, need, win);
+      sug = sv.sug; why = sv.note;
+    } else if (call > 0) {
+      sug = eq <= need ? 'Fold' : eq > fair * 1.4 ? 'Call or raise' : 'Call';
+      if (sug === 'Call') why = 'Not strong enough to raise.';
+    } else {
+      sug = eq > fair * 1.4 ? 'Bet or raise' : eq > fair ? 'Check or bet small' : 'Check';
+      if (sug === 'Check') why = 'Fold if someone bets.';
     }
-    let waitNote = '';
+    const waiting = turn === 'nocall' || (turn === 'wait' && !(call > 0));
+    const bs = waiting || ['Fold', 'Call', 'Check'].includes(sug) ? null : betSizeTip(hole, board, opps, eq, call, sv);
+    let hint = '';
+    if (bs) { hint = bs.btn + ' button'; why = bs.why + ' Use the ' + bs.btn + ' button.'; }
     if (turn === 'nocall') {
-      sug = 'No call amount'; cls = 'tph-wait';
-      waitNote = 'Could not see an amount to call. If there is one, type it in and press Deal odds.';
+      sug = 'No call amount'; hint = 'See More';
+      why = 'If there is a bet to call, type it in under More and press Calculate.';
+    } else if (waiting) {
+      sug = 'Wait'; hint = 'Not your turn';
+      why = 'Not your turn. The amount to call can still change.';
     } else if (turn === 'wait') {
-      if (call > 0) waitNote = 'Not your turn yet. Based on the queued call amount.';
-      else { sug = 'Waiting for your turn'; cls = 'tph-wait'; waitNote = 'Not your turn yet. The amount to call can still change, so no suggestion yet.'; }
+      hint = 'Not your turn';
+      why = 'Not your turn yet. ' + why;
     }
-    const bs = (cls === 'tph-bad' || cls === 'tph-wait' || sug === 'Call (+EV)') ? null : betSizeTip(hole, board, opps, eq, call, sv);
-    const sizeHtml = bs ? '<div class="tph-size">Bet size: <b>' + BTN_NAMES[bs.btn] + '</b> (Torn button: ' + bs.btn + ')<span>' + bs.why + '</span></div>' : '';
-    const col = eq < 0.35 ? '#c4221a' : eq < 0.55 ? '#e0a21f' : '#3fbf6b';
-    out.innerHTML =
-      '<div class="tph-cards">' + hole.map(cardHtml).join('') + (board.length ? '<span class="tph-gap"></span>' : '') + board.map(cardHtml).join('') + '</div>' +
-      startHtml +
-      (made ? '<div class="tph-made">' + made + '</div>' : '') +
-      '<div class="tph-eqnum">' + (eq * 100).toFixed(1) + '%</div>' +
-      '<div class="tph-eqlbl">win chance vs ' + opps + ' ' + mode + ' hand' + (opps > 1 ? 's' : '') + '</div>' +
-      '<div class="tph-bar"><b style="width:' + (eq * 100).toFixed(1) + '%;background:' + col + '"></b></div>' +
-      (odds ? '<div class="tph-odds">' + odds + '</div>' : '') +
-      '<span class="tph-badge ' + cls + '">' + sug + '</span>' +
-      (waitNote ? '<div class="tph-waitnote">' + waitNote + '</div>' : '') +
-      sizeHtml +
-      '<div class="tph-note">Opponents assumed: ' + mode + (sel === 'auto' ? ' (auto)' : '') + '. A rough estimate, not their real cards.</div>';
-    const tips = getTips(hole, board, made);
-    tips.push('Suits never outrank each other in poker. They only matter for making flushes.');
-    $('tph-tips').innerHTML = '<b>\u2663 DEALER TIPS</b>' + tips.map(x => '<div>\u2022 ' + x + '</div>').join('');
+    // whole percents, with a decimal only when the two would look equal
+    const dp = call > 0 && Math.round(win * 100) === Math.round(need * 100) ? 1 : 0;
+    const pct = p => (p * 100).toFixed(dp) + '%';
+    if (call > 0) why = 'You need ' + pct(need) + ' to call. ' + why;
+    const vs = win !== eq ? pct(win) + ' against one ' + mode + ' hand, ' + pct(eq) + ' against all ' + opps + '.'
+      : pct(eq) + ' against ' + opps + ' ' + mode + ' hand' + (opps > 1 ? 's' : '') + '.';
+    const index = where => '<div class="tph-ix ' + where + '"' + (where === 'tph-br' ? ' aria-hidden="true"' : '') + '>' + pct(win) + '<small>win</small></div>';
+    out.className = sug === 'Fold' ? 'tph-fold' : waiting ? 'tph-hold' : 'tph-play';
+    out.innerHTML = index('tph-tl') +
+      '<div class="tph-hand"><span>' + hole.map(cardHtml).join(' ') + '</span><span>' + board.map(cardHtml).join(' ') + '</span></div>' +
+      '<div class="tph-made">' + (made || sv.tier + ' starting hand') + '</div>' +
+      '<div class="tph-v"><b>' + sug + '</b><small>' + hint + '</small></div>' +
+      '<div class="tph-w">Win ' + pct(win) + (call > 0 ? ', need ' + pct(need) : '') +
+        '<div class="tph-bar"><i style="width:' + (win * 100).toFixed(1) + '%"></i>' + (call > 0 ? '<u style="left:' + (need * 100).toFixed(1) + '%"></u>' : '') + '</div></div>' +
+      '<div class="tph-s">' + why + '</div><div class="tph-vs">' + vs + '</div>' + index('tph-br');
+    // the strip has no room for the reasons, so there they open under More
+    $('tph-tips').innerHTML = '<div class="tph-more-info">' + (made || sv.tier + ' starting hand') + '. ' + why + '</div><div class="tph-more-info">' + vs + '</div>' +
+      getTips(hole, board, made).map(x => '<div>' + x + '</div>').join('');
+    keepOnScreen();
   }
 
-  $('tph-cheat').innerHTML = CHEAT.map((h, i) => '<div>' + (i + 1) + '. <b>' + h[0] + '</b> \u2013 ' + h[1] + '</div>').join('');
-  $('tph-cheat-btn').addEventListener('click', () => {
-    const c = $('tph-cheat');
-    c.style.display = c.style.display === 'none' ? 'block' : 'none';
-  });
+  $('tph-cheat').innerHTML = CHEAT.map((h, i) => '<div>' + (i + 1) + '. <b>' + h[0] + '</b>: ' + h[1] + '</div>').join('') +
+    '<div>No suit beats another. Suits only matter for flushes.</div>';
 
   // Work out which detected cards are yours and which are the board, from where they sit on screen:
   // the board is a row of 3-5 cards at the same height; yours are the other two (lowest on screen if more).
@@ -841,8 +873,8 @@
     fill('opps', tb.opps);
     turnState = tb.turn !== 'wait' && $('tph-call').value === '' ? 'nocall' : tb.turn;
     const q = v => (v === null ? '?' : v);
-    setText('tph-src', 'Read: pot ' + q(tb.pot) + ' · to call ' + q(tb.call) + ' · opps ' + q(tb.opps) + (tb.opps !== null ? ' (guess)' : ''));
-    if (sp.hole.length < 2) { lastSig = ''; ++calcToken; $('tph-out').style.opacity = ''; setText('tph-out', 'Could not find your two cards. Enter them manually, or press Read table again once they are face up.'); return; }
+    setText('tph-src', 'Read: pot ' + q(tb.pot) + ', to call ' + q(tb.call) + ', opponents ' + q(tb.opps));
+    if (sp.hole.length < 2) { lastSig = ''; ++calcToken; $('tph-out').style.opacity = ''; say('Could not find your two cards. Press Read table once they are face up, or type them in under More.'); return; }
     const sig = cards.join() + '|' + [tb.pot, tb.call, tb.opps, tb.turn].join();
     if (sig === lastSig) return;
     lastSig = sig;
@@ -856,7 +888,7 @@
     try { readScreenInner(force); }
     catch (e) {
       lastSig = '';
-      $('tph-out').textContent = 'Could not read the table. Enter your cards manually.';
+      say('Could not read the table. Type your cards in under More.');
     }
   }
 
@@ -868,7 +900,7 @@
     clearInterval(timer);
     if (e.target.checked) timer = setInterval(() => {
       // skip while the tab is in the background, off the poker page, or the overlay is collapsed
-      if (document.hidden || !onPoker() || $('tph-body').style.display === 'none') return;
+      if (document.hidden || !onPoker() || box.classList.contains('tph-min')) return;
       idle(() => readScreen());
     }, 2000);
   });

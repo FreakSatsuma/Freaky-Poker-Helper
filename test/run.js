@@ -38,8 +38,8 @@ async function pageTests() {
       o.opps.map(s => seat('<div class="back___x">x</div>', s)).join('') +
       (o.btns || []).map(b => '<button class="btn___x' + (o.queued ? ' queueable___x' : '') + '">' + b + '</button>').join('');
   };
-  const badge = () => { const b = document.querySelector('#tph-out .tph-badge'); return b ? b.textContent : $('tph-out').textContent; };
-  const label = () => (document.querySelector('#tph-out .tph-eqlbl') || {}).textContent || '';
+  const badge = () => { const b = document.querySelector('#tph-out .tph-v b'); return b ? b.textContent : $('tph-out').textContent; };
+  const label = () => (document.querySelector('#tph-out .tph-vs') || {}).textContent || '';
   const read = async o => { if (o) draw(o); window.T.readScreen(); await wait(300); return badge(); };
   const LIVE = n => ['Fold', 'Call $' + n, 'Raise to $' + n * 2];
   const FLOP = { pot: 60, board: ['2c', '7d', '9s'], hole: ['Ah', 'Kd'], opps: [''], btns: LIVE(20) };
@@ -75,7 +75,7 @@ async function pageTests() {
   b = await read(FLOP);
   check('recovers after the cards vanish for one read', /^Call/.test(b), b);
   b = await read({ ...FLOP, pot: 80, btns: ['Call Any', 'Check'], queued: true });
-  check('waits when it is not your turn', b === 'Waiting for your turn', b);
+  check('waits when it is not your turn', b === 'Wait', b);
   for (const c of ['Ah', 'Qs']) {
     const fake = '<div class="x"><div class="' + SUIT[c[1]] + '-' + c[0] + '___x" style="width:140px;height:98px"></div></div>';
     await read({ ...FLOP, hole: ['Ah', 'Kc'], extra: fake });
@@ -90,24 +90,24 @@ async function pageTests() {
   await read(FLOP);
   $('tph-opps').value = 4; $('tph-go').click();
   await read({ ...FLOP, pot: 90 });
-  check('keeps a typed opponent count', $('tph-opps').value === '4' && /vs 4 /.test(label()), label());
+  check('keeps a typed opponent count', $('tph-opps').value === '4' && /against 4 /.test(label()), label());
   await read({ ...FLOP, hole: ['Qh', 'Qd'] });
   check('a new hand reads the opponent count again', $('tph-opps').value === '1', $('tph-opps').value);
 
   // Opponent range and starting-hand advice
   b = await read({ pot: 15, hole: ['As', 'Kc'], opps: ['', '', ''], btns: LIVE(10) });
   check('a plain blind is not a big bet', /typical/.test(label()), label());
-  check('AK is not folded to a blind', b === 'Call / raise', b);
+  check('AK is not folded to a blind', b === 'Call or raise', b);
   await read({ pot: 40, hole: ['As', 'Ks'], opps: ['', ''], me: 'Raise', btns: ['Check'], queued: true });
   check('your own raise does not tighten opponents', /random/.test(label()), label());
   await read({ pot: 40, hole: ['Ad', 'Ks'], opps: ['Raise', ''], btns: LIVE(20) });
   check('an opponent\'s raise does', /tight/.test(label()), label());
   b = await read({ pot: 100, hole: ['7c', '7h'], opps: ['', '', '', '', ''], btns: LIVE(1000) });
-  check('77 folds to a huge bet', b === 'Fold (too pricey)', b);
+  check('77 folds to a huge bet', b === 'Fold', b);
   b = await read({ pot: 1100, hole: ['Ac', 'Ah'], opps: ['Raise', '', '', '', ''], btns: LIVE(1000) });
-  check('AA never folds before the flop', b === 'Call / raise', b);
+  check('AA never folds before the flop', b === 'Call or raise', b);
   b = await read({ pot: 1000, board: ['2c', '7d', '9s'], hole: ['Ah', 'Kd'], opps: ['', '', ''], btns: LIVE(10) });
-  check('a thin call is not a raise', b === 'Call (+EV)', b);
+  check('a thin call is not a raise', b === 'Call', b);
 
   // Tips
   const tips = (h, bd) => window.T.getTips(h, bd, window.T.catName(h.concat(bd))).join(' ');
@@ -133,8 +133,28 @@ async function pageTests() {
   t = typed('Ah Kd', '2c 7d Ah');
   check('a card used twice is reported', /Ah \(used twice\)/.test(t), t);
 
-  // Overlay position
+  // Layouts
   const box = $('tph-box');
+  await read({ ...FLOP, hole: ['Ks', 'Kc'], board: ['2c', '7d', '9s', '3h', '10d'] });
+  const shown = sel => document.querySelector(sel).getClientRects().length > 0;
+  check('PC shows the card', !box.classList.contains('tph-strip') && shown('.tph-tl') && !shown('.tph-w') && $('tph-out').offsetHeight >= 353, box.className);
+  const onTop = id => { const r = $(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === $(id); };
+  check('the fold button is not covered', onTop('tph-tog'), 'covered');
+  window.flutter_inappwebview = {}; window.dispatchEvent(new Event('resize'));
+  check('Torn PDA shows the strip', box.classList.contains('tph-strip') && shown('.tph-w') && !shown('.tph-tl') && box.offsetHeight < 110, box.className + ' ' + box.offsetHeight + 'px');
+  $('tph-more').click();
+  check('More opens the settings', shown('#tph-hole') && shown('#tph-range') && shown('#tph-go') && $('tph-more').getAttribute('aria-expanded') === 'true', $('tph-more').textContent);
+  $('tph-more').click(); $('tph-tog').click();
+  check('folded strip shows only its title', shown('#tph-title') && !shown('.tph-v') && !shown('#tph-ctl') && box.offsetHeight < 60 && box.scrollHeight <= box.clientHeight, box.offsetHeight + 'px');
+  $('tph-tog').click();
+  delete window.flutter_inappwebview; window.dispatchEvent(new Event('resize'));
+  const ptr = (type, x, y) => $('tph-out').dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true }));
+  const from = box.getBoundingClientRect();
+  ptr('pointerdown', 900, 500); ptr('pointermove', 700, 400); ptr('pointerup', 700, 400);
+  const to = box.getBoundingClientRect();
+  check('the card can be dragged', Math.round(from.left - to.left) === 200 && Math.round(from.top - to.top) === 100, from.left + ',' + from.top + ' to ' + to.left + ',' + to.top);
+
+  // Overlay position
   box.style.left = '300px'; box.style.top = '200px'; box.style.right = box.style.bottom = 'auto';
   box.style.display = 'none'; window.dispatchEvent(new Event('resize')); box.style.display = '';
   check('a resize while hidden keeps the position', box.style.left === '300px' && box.style.top === '200px', box.style.left + ' ' + box.style.top);

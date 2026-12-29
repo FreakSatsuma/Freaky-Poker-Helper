@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.5
+- New look. On a PC the overlay is a playing card with the advice in the middle and your win chance in the corners. In Torn PDA and on narrow screens it is a thin strip.
+- The advice comes first. Card boxes, opponent range, tips and hand rankings are under **More**; **Read table** and **Auto** stay visible.
+- In the strip, a bar shows your win chance with a mark at the chance you need to call.
+- Before the flop, the main win chance is now the one the advice uses (against one opponent) when there is a bet to call. The chance against everyone is shown below it.
+- A strong starting hand no longer gets a red label when the price is too high.
+- Plainer wording, easier-to-read text, and a fold button that works from the keyboard.
+- Drag the card or strip itself to move it.
+
 ## 1.0.4
 - Fixed starting-hand advice telling you to call or raise any price with a good hand. It now says "Fold (too pricey)" when the bet costs more than your chance against one opponent is worth.
 - Auto opponent range no longer treats a normal blind, or your own raise, as a sign of strong opponents.
