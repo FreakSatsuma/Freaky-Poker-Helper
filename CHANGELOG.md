@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9
+- Fixed shortened amounts such as "Call $1.8K" being read as $1, which could turn a clear fold into a call. K, M and B are now understood.
+- Extra safeguard against a false "Folded": any Fold, Check, Call, Raise or All-in button on the page rules it out.
+- The version number is now shown under **More**.
+
 ## 1.0.8
 - On a PC, folding the overlay slides the card into a small deck, and opening it pulls the card back out. Click the deck or its + to open it, or drag the deck to move it.
 - The motion is skipped if your system is set to reduce motion. The strip in Torn PDA folds instantly, as before.

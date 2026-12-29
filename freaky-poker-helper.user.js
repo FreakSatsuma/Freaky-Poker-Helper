@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.8
+// @version      1.0.9
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -44,6 +44,7 @@
 
 (function () {
   'use strict';
+  const VERSION = '1.0.9'; // keep equal to @version (the tests check)
 
   // ---------- Card helpers ----------
   const RANKS = '23456789TJQKA';
@@ -489,6 +490,7 @@
 .tph-row{display:flex;gap:6px}
 .tph-row label{flex:1;min-width:0}
 #tph-src{margin:7px 0;font-size:12px;color:#bbb}
+#tph-ver{margin-top:10px;font-size:12px;color:#bbb}
 #tph-tips div{margin-top:6px}
 #tph-panel details{margin-top:10px}
 #tph-panel summary{cursor:pointer}
@@ -558,6 +560,7 @@
       <div id="tph-src"></div>
       <div id="tph-tips"></div>
       <details><summary>Hand rankings</summary><div id="tph-cheat"></div></details>
+      <div id="tph-ver">Version ${VERSION}</div>
     </div>`;
   document.body.appendChild(box);
 
@@ -809,7 +812,13 @@
 
   // Passive reading of what is already on screen: pot, the Call button, and player seats.
   // Torn's markup is not documented, so these are best-effort guesses; fields stay editable.
-  function num(s) { const n = parseFloat(String(s).replace(/[$,\s]/g, '')); return isNaN(n) ? null : n; }
+  // Torn shortens long amounts on buttons, like "Call $1.8K".
+  const AMOUNT = '\\$?\\s*([\\d,]+(?:\\.\\d+)?(?:\\s*[kmb](?![a-z]))?)';
+  const POT_RE = new RegExp('\\bpot\\b\\D{0,12}' + AMOUNT, 'i'), CALL_RE = new RegExp('^call\\b\\D{0,6}' + AMOUNT, 'i');
+  function num(s) {
+    const t = String(s).replace(/[$,\s]/g, ''), n = parseFloat(t);
+    return isNaN(n) ? null : Math.round(n * ({ k: 1e3, m: 1e6, b: 1e9 }[t.slice(-1).toLowerCase()] || 1));
+  }
   let lastTableScan = 0, lastBroad = { pot: null, call: null };
   function detectTable(force) {
     const res = { pot: null, call: null, opps: null };
@@ -818,14 +827,14 @@
     // pot: Torn's pot box reads like "POT: $500"
     const potBox = document.querySelector('[class*="totalPotWrap"]');
     if (potBox) {
-      const pm = (potBox.textContent || '').match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
+      const pm = (potBox.textContent || '').match(POT_RE);
       if (pm) res.pot = num(pm[1]);
     }
     // to call: a "Call $100" button; a "Check" button means nothing to call
     for (const el of btns) {
       const t = (el.textContent || '').trim();
       if (t.length > 30) continue;
-      const m = t.match(/^call\b\D{0,6}\$?\s*([\d,]+)/i);
+      const m = t.match(CALL_RE);
       if (m) { res.call = num(m[1]); break; }
       if (/^check$/i.test(t)) res.call = 0;
     }
@@ -843,10 +852,10 @@
           if (el.children.length > 3) continue;
           const t = (el.textContent || '').trim();
           if (t.length > 40) continue;
-          let m = t.match(/\bpot\b\D{0,12}\$?\s*([\d,]+(?:\.\d+)?)/i);
+          let m = t.match(POT_RE);
           if (!m && el.tagName !== 'BUTTON' && /^pot:?$/i.test(t) && el.parentElement) {
             const pt = (el.parentElement.textContent || '').trim();
-            if (pt.length <= 60) m = pt.match(/\$?\s*([\d,]+(?:\.\d+)?)/);
+            if (pt.length <= 60) m = pt.match(new RegExp(AMOUNT, 'i'));
           }
           if (m) { res.pot = num(m[1]); break; }
         }
@@ -856,7 +865,7 @@
           if (el.children.length > 2 || el.matches('p[class*="state"]')) continue; // a seat's "Check" label is not a button
           const t = (el.textContent || '').trim();
           if (t.length > 30) continue;
-          const m = t.match(/^call\b\D{0,6}\$?\s*([\d,]+)/i);
+          const m = t.match(CALL_RE);
           if (m) { res.call = num(m[1]); break; }
           if (/^check$/i.test(t)) res.call = 0;
         }
@@ -878,7 +887,8 @@
     }
     const stateEls = Array.prototype.filter.call(document.querySelectorAll('p[class*="state"]'), el => !(mySeat && mySeat.contains(el)));
     // you folded: your own seat label says so, and Torn no longer offers you a move (the game log also says "folded")
-    const canAct = btns.some(el => /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
+    const canAct = Array.prototype.some.call(document.querySelectorAll('button'), el => el.offsetParent !== null &&
+      /^(fold|call|check|raise|bet|all.?in)\b/i.test((el.textContent || '').trim()));
     res.folded = !canAct && !!mySeat && Array.prototype.some.call(mySeat.querySelectorAll('p[class*="state"]'), el =>
       /^fold(ed)?$/i.test((el.textContent || '').trim()) && el.offsetParent !== null);
     const labels = Array.prototype.map.call(stateEls, el => (el.textContent || '').trim());

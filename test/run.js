@@ -14,6 +14,7 @@ if (!browser) { console.error('No Edge or Chrome found. Set BROWSER to its path.
 
 const script = process.argv[2] || path.join(__dirname, '..', 'freaky-poker-helper.user.js');
 let src = fs.readFileSync(script, 'utf8');
+const header = (src.match(/@version\s+(\S+)/) || [])[1], shownVersion = (src.match(/const VERSION = '([^']+)'/) || [])[1];
 const end = src.lastIndexOf('})();');
 src = src.slice(0, end) + '\nwindow.T = { evalIds, chen, readScreen, getTips, catName, drawTips };\n' + src.slice(end);
 
@@ -111,6 +112,13 @@ async function pageTests() {
   check('an opponent\'s fold is not yours', b === 'Fold' || /^Call/.test(b), b);
   b = await read({ ...FLOP, hole: ['Qh', '9h'], opps: ['Bet', ''], btns: ['Leave', 'Sit out'] });
   check('Leave / Sit out does not ask for a call amount', b === 'Wait', b);
+  // a player's screenshot: facing an all-in, with a short amount on the button
+  const SHOVE = { pot: '1,830', hole: ['2h', '3h'], opps: ['Raise', 'Call', 'All in', 'Waiting BB', 'Waiting BB', 'Sitting out'], btns: ['All-in', 'Call $1.8K', 'Fold'] };
+  b = await read({ ...SHOVE, extra: log });
+  check('Call $1.8K is read as 1800', $('tph-call').value === '1800' && $('tph-pot').value === '1830' && $('tph-opps').value === '3', $('tph-pot').value + ' ' + $('tph-call').value + ' ' + $('tph-opps').value);
+  check('facing that all-in it says Fold, not Folded', b === 'Fold', b);
+  await read({ ...SHOVE, pot: '2.5M', btns: ['Fold', 'Call $1.25m'] });
+  check('millions are read too', $('tph-call').value === '1250000' && $('tph-pot').value === '2500000', $('tph-pot').value + ' ' + $('tph-call').value);
   const big = () => document.querySelector('#tph-out .tph-ix').textContent;
   await read({ pot: 15, hole: ['Qh', '9h'], opps: ['Dealer', 'Small Blind', 'Big Blind'], btns: LIVE(10) });
   const before = big();
@@ -230,6 +238,7 @@ try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); } catch (
 const m = (run.stdout || '').match(/RESULT([^<]*)END/);
 if (!m) { console.error('The page gave no result.', run.error || run.stderr); process.exit(1); }
 const results = JSON.parse(decodeURIComponent(m[1]));
+results.push({ name: 'the version shown matches @version', ok: header === shownVersion, got: header + ' / ' + shownVersion });
 for (const r of results) console.log((r.ok ? 'ok    ' : 'FAIL  ') + r.name + (r.ok ? '' : '  -> ' + r.got));
 const failed = results.filter(r => !r.ok).length;
 console.log(failed ? failed + ' of ' + results.length + ' failed' : 'all ' + results.length + ' passed');

@@ -20,7 +20,7 @@ A **display-only** helper for Texas Hold'em in [Torn](https://www.torn.com). It 
 ## Install
 
 1. Install a userscript manager: [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) (desktop), or the **Torn PDA** app (mobile).
-2. Install the script from [Greasy Fork](https://greasyfork.org/) or open `freaky-poker-helper.user.js` here and click *Raw*.
+2. Install the script from [Greasy Fork](https://greasyfork.org/scripts/601329-freaky-poker-helper) or open `freaky-poker-helper.user.js` here and click *Raw*.
 3. Open Torn's Hold'em table. The overlay appears in the bottom-right corner, or along the bottom on a phone.
 
 **Torn PDA:** Settings → Userscripts → add new script, then paste the contents of `freaky-poker-helper.user.js`.
@@ -65,7 +65,7 @@ The script is **passive**: it only reads elements already on the page you are vi
 
 - *"Could not find your two cards":* your cards may still be face-down. Wait a second and press **Read table**, or turn on **Auto**.
 - *Opponent count looks off:* open **More**, overtype **Opponents** and press **Calculate**. Auto-read keeps your number until the table's own count changes or a new hand starts.
-- Still stuck? Open an issue on the project page with what you saw.
+- Still stuck? Open an issue on the project page with what you saw and the version number shown under **More**.
 
 ## License
 

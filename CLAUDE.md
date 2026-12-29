@@ -4,7 +4,7 @@ A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas
 
 - Owner / author: FreakSatsuma. Licence: MIT.
 - Repo: https://github.com/FreakSatsuma/freaky-poker-helper (GitHub redirects to the capitalised `Freaky-Poker-Helper`).
-- Published on Greasy Fork. A GitHub push webhook updates Greasy Fork automatically.
+- Published on Greasy Fork: https://greasyfork.org/scripts/601329-freaky-poker-helper. A GitHub push webhook updates Greasy Fork automatically.
 - Everything lives in one file: `freaky-poker-helper.user.js`. No build step, no dependencies.
 
 ## Hard rules
@@ -22,7 +22,7 @@ A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas
 ## Release checklist
 
 1. Edit `freaky-poker-helper.user.js`.
-2. Bump `@version` in the header (Tampermonkey only offers updates when it goes up).
+2. Bump `@version` in the header and `VERSION` just below it (Tampermonkey only offers updates when it goes up).
 3. Add an entry at the top of `CHANGELOG.md`. Update `README.md` if behaviour changed.
 4. `node --check freaky-poker-helper.user.js`
 5. `node test/run.js` (see Testing), commit, and push only when the owner says so.
@@ -40,6 +40,7 @@ Class names carry a hashed suffix (`___XXXX`) that changes. Match on the prefix 
 - Board: `li.cardWrap___* > div.card___* > div.front___* > face`. Every seat has a `div.hand___*` box with two small (about 23x33) cards. Your own hand uses large faces (about 67-79 px wide).
 - Look-alike card: an element in your hand area, about twice the normal width, carries a suit-rank class and sometimes duplicates one of your real cards. It is filtered out by requiring the parent class `front___*` and a width/height ratio of 0.55-0.85. If hole cards ever read wrong, suspect this first.
 - Pot: `[class*="totalPotWrap"]`, text like `POT: $155`. The bet-size preset buttons (`button.option___*`, including one labelled "Pot") are not the pot.
+- Long amounts are shortened and rounded on buttons (`Call $1.8K` for $1,755). Read every amount with `AMOUNT` and `num`.
 - Action buttons: `button.btn___*`. Live buttons (your turn) have no `queueable` class: `Raise to $X`, `Call $X`, `Check`, `Fold`. Pre-action buttons (not your turn) have `queueable___*`: `Call Any`, `Call $X`, `Check`, `Check / Fold`. A queued `Check` does not mean nothing is owed.
 - Seat state labels: `p.state___*` with text `Call`, `Raise`, `Fold` / `Folded`, `All in`, `Bet`, `Check`, `Dealer`, `Small Blind`, `Big Blind`, `Waiting BB`, `Sitting out`. The last two are seated but not dealt in, yet still have a `hand___` box with two card backs.
 - After you fold, the buttons are only `Leave`, `Sit out` and sometimes `Show cards`, and your cards stay face up but dimmed. Your own seat shows `Fold`, then `Folded`.
@@ -77,4 +78,4 @@ There is no Torn access from a coding session, so test against replica pages:
 
 - At showdown, when opponents' cards turn face-up, the two cards read as "yours" can be wrong.
 - Win chance is against random or rough-range hands and ignores stack sizes.
-- Ideas not yet done: remember the opponent-range dropdown between sessions; add a direct Greasy Fork install link to the README once the page URL is known.
+- Ideas not yet done: remember the opponent-range dropdown between sessions.
