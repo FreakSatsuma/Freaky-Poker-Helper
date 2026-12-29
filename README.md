@@ -35,7 +35,7 @@ A **display-only** helper for Texas Hold'em in [Torn](https://www.torn.com). It 
 | **Calculate** | Recalculates from whatever is in the boxes (type cards like `Ah Kd`, board like `2c 7d Ts`). |
 | **Opponents' cards** | Choose how strong you assume opponents are, or leave on Auto. |
 | **Hand rankings** | Shows the poker hand order, best to worst. |
-| **–** / **+** | Folds or opens the overlay. |
+| **–** / **+** | Folds or opens the overlay. On a PC the card slides into a small deck; click the deck to pull it out again. |
 | **The card or strip** | Drag it to move the overlay. |
 
 If the table can't be read (for example while your cards are face-down), type them in; everything else still works.

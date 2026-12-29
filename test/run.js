@@ -180,6 +180,24 @@ async function pageTests() {
   check('folded strip shows only its title', shown('#tph-title') && !shown('.tph-v') && !shown('#tph-ctl') && box.offsetHeight < 60 && box.scrollHeight <= box.clientHeight, box.offsetHeight + 'px');
   $('tph-tog').click();
   delete window.flutter_inappwebview; window.dispatchEvent(new Event('resize'));
+  // the card goes into the deck and comes back out
+  const rect = () => { const r = box.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+  for (const dragged of [false, true]) {
+    if (dragged) { box.style.left = '500px'; box.style.top = '150px'; box.style.right = box.style.bottom = 'auto'; }
+    const open = rect();
+    $('tph-tog').focus();
+    $('tph-tog').click();
+    const during = box.classList.contains('tph-fly');
+    $('tph-tog').click(); // a second click while it moves is ignored
+    await wait(900);
+    const deck = rect();
+    check('card folds into the deck' + (dragged ? ' after a drag' : ''), during && document.activeElement === $('tph-tog') && box.classList.contains('tph-min') && !shown('#tph-out') && deck[2] - deck[0] < 90 && deck[2] === open[2] && deck[3] === open[3], open + ' to ' + deck);
+    if (dragged) $('tph-tog').click();
+    else ['pointerdown', 'pointerup'].forEach(t => $('tph-title').dispatchEvent(new PointerEvent(t, { clientX: 5, clientY: 5, bubbles: true })));
+    await wait(900);
+    check('card comes back out' + (dragged ? ' after a drag' : ' when the deck is clicked'), !box.classList.contains('tph-fly') && !box.classList.contains('tph-min') && shown('.tph-tl') && String(rect()) === String(open), rect() + ' was ' + open);
+  }
+  box.style.left = box.style.top = box.style.right = box.style.bottom = '';
   const ptr = (type, x, y) => $('tph-out').dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, bubbles: true }));
   const from = box.getBoundingClientRect();
   ptr('pointerdown', 900, 500); ptr('pointermove', 700, 400); ptr('pointerup', 700, 400);

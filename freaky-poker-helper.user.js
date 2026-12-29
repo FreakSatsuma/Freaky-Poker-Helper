@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Freaky Poker Helper
 // @namespace    https://github.com/FreakSatsuma/freaky-poker-helper
-// @version      1.0.7
+// @version      1.0.8
 // @description  Passive Texas Hold'em helper for Torn: win chance, pot odds, starting-hand rating, bet-size tips and beginner advice. Display only, no automation.
 // @author       FreakSatsuma
 // @license      MIT
@@ -518,6 +518,12 @@
 #tph-box.tph-min>*{display:none}
 #tph-box.tph-min>#tph-title{display:block;padding-right:52px;border-radius:6px}
 #tph-box.tph-min>#tph-tog{display:block;position:absolute;top:0;right:0;width:44px;height:100%;min-height:0;color:#fff}
+#tph-box:not(.tph-strip).tph-min>#tph-title,#tph-box.tph-fly>#tph-title{display:block;width:72px;height:100px;margin:0 6px 6px 0;padding:12px 0 0;background:#14523a;border:4px solid #fff;border-radius:6px;box-shadow:1px 1px 0 #777,3px 3px 0 #fff,4px 4px 0 #777,6px 6px 0 #fff;font-size:12px;line-height:1.25;text-align:center;color:#fff}
+#tph-box:not(.tph-strip).tph-min>#tph-tog{top:auto;bottom:8px;right:6px;width:72px;height:32px}
+#tph-box.tph-fly>#tph-title{position:absolute;z-index:2}
+#tph-box.tph-fly>#tph-out{transform-origin:0 0;z-index:1}
+#tph-box.tph-fly>#tph-tog{opacity:0}
+#tph-box.tph-fly>#tph-ctl,#tph-box.tph-fly>#tph-panel{visibility:hidden}
 `;
   const st = document.createElement('style');
   st.textContent = CSS;
@@ -568,6 +574,7 @@
   setLayout();
 
   // ---------- Drag to move (mouse + touch), position remembered ----------
+  let moveTo = null;
   (function () {
     function place(x, y) {
       box.style.left = Math.max(0, Math.min(window.innerWidth - box.offsetWidth, x)) + 'px';
@@ -575,6 +582,7 @@
       box.style.right = 'auto';
       box.style.bottom = 'auto';
     }
+    moveTo = place;
     try {
       const saved = JSON.parse(localStorage.getItem('tph-pos') || 'null');
       if (saved && typeof saved.x === 'number') place(saved.x, saved.y);
@@ -601,6 +609,8 @@
       }
       down = false;
     }
+    // a click on the deck (or folded bar) opens it; a drag only moves it
+    $('tph-title').addEventListener('pointerup', () => { if (down && !moved) toggleFold(); });
     [$('tph-title'), $('tph-out')].forEach(el => {
       el.addEventListener('pointerdown', start);
       el.addEventListener('pointermove', move);
@@ -614,14 +624,52 @@
     window.addEventListener('resize', keepOnScreen);
   })();
 
-  $('tph-tog').addEventListener('click', () => {
-    const min = box.classList.toggle('tph-min');
+  // ---------- Fold and open: the card slides into a small deck and is pulled out again ----------
+  let flying = false;
+  // Plays the card between full size and the deck, whose place inside the box is (x, y).
+  function fly(x, y, opening, done) {
+    const card = $('tph-out'), deck = $('tph-title');
+    const small = Math.min(70 / card.offsetWidth, 98 / card.offsetHeight);
+    const at = top => 'translate(' + (x + 1) + 'px,' + top + 'px) scale(' + small + ')';
+    flying = true;
+    box.scrollTop = 0;
+    box.classList.add('tph-fly');
+    deck.style.left = x + 'px';
+    deck.style.top = y + 'px';
+    const motion = card.animate([
+      { transform: 'none', easing: 'ease-in-out' },
+      { transform: at(Math.max(0, y - 70)), offset: 0.6, easing: 'ease-in-out' }, // just above the deck
+      { transform: at(y + 1) } // hidden behind its top card
+    ], { duration: 480, direction: opening ? 'reverse' : 'normal', fill: 'both' });
+    setTimeout(() => { // a timer, because a page that is not being drawn never reports the end of an animation
+      motion.cancel();
+      flying = false;
+      box.classList.remove('tph-fly');
+      deck.style.left = deck.style.top = '';
+      done();
+    }, 480);
+  }
+  function toggleFold() {
+    if (flying) return;
+    const min = !box.classList.contains('tph-min');
+    const animate = !box.classList.contains('tph-strip') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const a = box.getBoundingClientRect();
+    // the deck and the card share their bottom right corner
+    const setMin = () => {
+      box.classList.toggle('tph-min', min);
+      if (box.style.left) { const r = box.getBoundingClientRect(); moveTo(a.right - r.width, a.bottom - r.height); }
+    };
+    if (min && animate) fly(a.width - 78, a.height - 106, false, setMin);
+    else {
+      setMin();
+      if (animate) { const b = box.getBoundingClientRect(); fly(a.left - b.left, a.top - b.top, true, () => {}); }
+    }
     $('tph-tog').textContent = min ? '+' : '\u2013';
     $('tph-tog').setAttribute('aria-expanded', String(!min));
     $('tph-tog').setAttribute('aria-label', min ? 'Open helper' : 'Fold helper');
-    keepOnScreen();
     if (!min && $('tph-auto').checked) readScreen(); // refresh right away when reopened
-  });
+  }
+  $('tph-tog').addEventListener('click', toggleFold);
   $('tph-more').addEventListener('click', () => {
     const p = $('tph-panel');
     p.hidden = !p.hidden;

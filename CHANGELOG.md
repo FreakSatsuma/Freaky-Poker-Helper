@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+- On a PC, folding the overlay slides the card into a small deck, and opening it pulls the card back out. Click the deck or its + to open it, or drag the deck to move it.
+- The motion is skipped if your system is set to reduce motion. The strip in Torn PDA folds instantly, as before.
+
 ## 1.0.7
 - Fixed 1.0.6 saying "Folded" on every hand. It now needs your own seat label to say so, and never shows it while you can still act.
 

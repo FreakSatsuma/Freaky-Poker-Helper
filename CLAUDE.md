@@ -59,6 +59,7 @@ Class names carry a hashed suffix (`___XXXX`) that changes. Match on the prefix 
 
 - One set of elements, two layouts chosen in `setLayout`: a playing card by default, and a strip (`tph-strip`) when Torn PDA's `flutter_inappwebview` is on the page or the window is 600 px wide or less. Check both after any UI change, with every message state.
 - The advice comes first and is the largest thing. Red means fold and nothing else, apart from red suits. No gradients, glows, pill badges or decorative suits.
+- Folding the card plays a half-second slide into the deck (`fly`), ended by a timer because a page that is not being drawn never reports the end of an animation. Everything must stay inside the box, which clips. The strip and reduced-motion users get no animation.
 - Plain words for beginners: no "+EV", no "Opps". Say each thing once.
 
 ## Testing
