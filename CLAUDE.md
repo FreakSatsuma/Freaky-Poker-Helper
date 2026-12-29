@@ -25,7 +25,7 @@ A passive, display-only Tampermonkey / Torn PDA userscript that helps with Texas
 2. Bump `@version` in the header (Tampermonkey only offers updates when it goes up).
 3. Add an entry at the top of `CHANGELOG.md`. Update `README.md` if behaviour changed.
 4. `node --check freaky-poker-helper.user.js`
-5. Test (see below), commit, and push only when the owner says so.
+5. `node test/run.js` (see Testing), commit, and push only when the owner says so.
 6. Check GitHub Settings > Webhooks > Recent Deliveries for a green tick, then that Greasy Fork shows the new version.
 
 ## How the script is laid out (in file order)
@@ -47,10 +47,14 @@ Class names carry a hashed suffix (`___XXXX`) that changes. Match on the prefix 
 ## Lessons already paid for
 
 - When it is not the user's turn the "to call" amount is unreliable (it drops to 0 after the user calls). Turn state is detected from live vs queued buttons and the verdict becomes "Waiting for your turn". Do not reintroduce advice that flips right after the user acts.
-- Auto opponent range only ratchets tighter within one hand.
+- Auto opponent range only ratchets tighter within one hand. A plain blind already looks like a big bet (10 into 15), so bet size only counts after the flop.
+- Before the flop, judge the price against one opponent. The win chance against the whole table would fold AK to a blind.
+- The broad scan runs only every 8 s. Reads in between must reuse its answer, or values blink on and off.
 - Performance: the old evaluator froze the page for 0.25-1 s per calculation (seconds on slow machines). Keep the evaluator allocation-free, keep the simulation time-sliced, never scan `body *` on every tick (the broad scan is a throttled fallback only).
 
 ## Testing
+
+Run `node test/run.js` (needs Node and Edge or Chrome, no packages). It runs the script on a small copy of the table and covers reading, advice, tips and the evaluator. Add a case there for every bug fixed.
 
 There is no Torn access from a coding session, so test against replica pages:
 
@@ -64,4 +68,4 @@ There is no Torn access from a coding session, so test against replica pages:
 - At showdown, when opponents' cards turn face-up, the two cards read as "yours" can be wrong.
 - Players who sit out mid-hand may still count as opponents.
 - Win chance is against random or rough-range hands and ignores stack sizes.
-- Ideas not yet done: remember the opponent-range dropdown between sessions; add a direct Greasy Fork install link to the README once the page URL is known; add the replica-page tests to the repo.
+- Ideas not yet done: remember the opponent-range dropdown between sessions; add a direct Greasy Fork install link to the README once the page URL is known.

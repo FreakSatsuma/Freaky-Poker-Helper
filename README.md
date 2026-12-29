@@ -41,7 +41,7 @@ If the table can't be read (for example while your cards are face-down), type th
 
 - **Win chance** is a Monte Carlo simulation (up to 3,000 random deals, stopping early once the answer is precise) against the number of opponents you give it. It runs in short slices so the page never freezes.
 - **Opponent ranges** use a simple starting-hand score; they ignore the board and are a rough guide only.
-- **Starting-hand rating** uses the Chen formula.
+- **Starting-hand rating** uses the Chen formula. Whether a bet is too pricey before the flop is judged against one opponent, because most players fold.
 - **Bet size** and **suggestions** are rules of thumb, not exact strategy, and they do not know your stack size.
 
 Treat all of it as an estimate. It cannot see opponents' cards.
@@ -61,7 +61,7 @@ The script is **passive**: it only reads elements already on the page you are vi
 ## Troubleshooting
 
 - *"Could not find your two cards":* your cards may still be face-down. Wait a second and press **Read table**, or turn on auto-read.
-- *Opponent count looks off:* overtype the **Opps** box and press **Deal odds**.
+- *Opponent count looks off:* overtype the **Opps** box and press **Deal odds**. Auto-read keeps your number until the table's own count changes or a new hand starts.
 - Still stuck? Open an issue on the project page with what you saw.
 
 ## License

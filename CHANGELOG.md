@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.4
+- Fixed starting-hand advice telling you to call or raise any price with a good hand. It now says "Fold (too pricey)" when the bet costs more than your chance against one opponent is worth.
+- Auto opponent range no longer treats a normal blind, or your own raise, as a sign of strong opponents.
+- An old call amount no longer stays behind when the table stops showing one. The helper says "No call amount" instead of giving advice about a bet that is gone.
+- Fixed "Could not find your two cards" getting stuck after your cards came back.
+- Tips no longer praise a hand that is entirely on the board, or count a straight draw that everyone shares.
+- Auto-read keeps a pot, call or opponent number you typed until the table's own number changes or a new hand starts.
+- Cards that cannot be read, or are typed twice, are now reported instead of being ignored.
+- After the flop, "Call / raise" now needs a clearly better than average win chance; otherwise it says "Call".
+- The overlay no longer jumps to the corner when the window is resized while it is hidden.
+- Added automatic tests (`node test/run.js`) and removed some unused code.
+
 ## 1.0.3
 - Performance: much lighter on slow computers.
   - The odds calculation is about 100 times faster. The new hand-ranking code was checked against the old on over a million hands with identical results, and the win chances match the old ones to within normal sampling noise.
